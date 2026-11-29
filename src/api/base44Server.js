@@ -2,6 +2,7 @@ import { supabaseServer } from "@/api/supabaseServer";
 import { TABLE_BY_ENTITY } from "@/api/entityApi";
 
 const GEMINI_HOST = "https://" + "generativelanguage" + ".googleapis.com";
+const TEXT_MODELS = ["gemini-3.8-flash", "gemini-2.5-flash-lite", "gemini-2.5-pro"];
 
 const getGeminiKey = () =>
   import.meta.env.VITE_GEMINI_API_KEY ||
@@ -24,22 +25,26 @@ const callGemini = async (action, params = {}) => {
       body.generationConfig = { responseMimeType: "application/json" };
     }
 
-    const res = await fetch(
-      `${GEMINI_HOST}/v1beta/models/gemini-3.8-flash:generateContent?key=${apiKey}`,
-      {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(body),
-      },
-    );
+    let lastError = "Erro na API Gemini";
+    for (const model of TEXT_MODELS) {
+      const res = await fetch(
+        `${GEMINI_HOST}/v1beta/models/${model}:generateContent?key=${apiKey}`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(body),
+        },
+      );
 
-    const data = await res.json();
-    if (!res.ok) {
-      throw new Error(data.error?.message || "Erro na API Gemini");
+      const data = await res.json();
+      if (res.ok) {
+        const text = data.candidates?.at(0)?.content?.parts?.at(0)?.text || "";
+        return params.response_json_schema ? JSON.parse(text) : text;
+      }
+      lastError = data.error?.message || lastError;
     }
 
-    const text = data.candidates?.at(0)?.content?.parts?.at(0)?.text || "";
-    return params.response_json_schema ? JSON.parse(text) : text;
+    throw new Error(lastError);
   }
 
   if (action === "GenerateImage") {
@@ -61,29 +66,34 @@ const callGemini = async (action, params = {}) => {
   }
 
   if (action === "GenerateSpeech") {
-    const res = await fetch(
-      `${GEMINI_HOST}/v1beta/models/gemini-3.8-flash:generateContent?key=${apiKey}`,
-      {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          contents: [{ parts: [{ text: `Fale de forma simpática em português do Brasil: ${prompt}` }] }],
-          generationConfig: {
-            responseModalities: ["AUDIO"],
-            speechConfig: {
-              voiceConfig: { prebuiltVoiceConfig: { voiceName: "Aoede" } },
+    for (const model of TEXT_MODELS) {
+      const res = await fetch(
+        `${GEMINI_HOST}/v1beta/models/${model}:generateContent?key=${apiKey}`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            contents: [{ parts: [{ text: `Fale de forma simpática em português do Brasil: ${prompt}` }] }],
+            generationConfig: {
+              responseModalities: ["AUDIO"],
+              speechConfig: {
+                voiceConfig: { prebuiltVoiceConfig: { voiceName: "Aoede" } },
+              },
             },
-          },
-        }),
-      },
-    );
+          }),
+        },
+      );
 
-    const data = await res.json();
-    const inlineAudio = data.candidates?.at(0)?.content?.parts?.at(0)?.inlineData;
-    const url = inlineAudio?.data
-      ? `data:${inlineAudio.mimeType || "audio/wav"};base64,${inlineAudio.data}`
-      : "";
-    return { url };
+      const data = await res.json();
+      if (res.ok) {
+        const inlineAudio = data.candidates?.at(0)?.content?.parts?.at(0)?.inlineData;
+        const url = inlineAudio?.data
+          ? `data:${inlineAudio.mimeType || "audio/wav"};base64,${inlineAudio.data}`
+          : "";
+        return { url };
+      }
+    }
+    return { url: "" };
   }
 
   return "";
