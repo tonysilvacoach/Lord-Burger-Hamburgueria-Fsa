@@ -1,18 +1,17 @@
 import { supabaseServer } from "@/api/supabaseServer";
 import { TABLE_BY_ENTITY } from "@/api/entityApi";
 
-const GEMINI_API = "https://googleapis.com";
+const GEMINI_HOST = "https://googleapis.com";
 
 const getGeminiKey = () =>
-  import.meta.env.GEMINI_API_KEY ||
   import.meta.env.VITE_GEMINI_API_KEY ||
-  (typeof process !== "undefined" ? process.env?.GEMINI_API_KEY : "") ||
+  import.meta.env.GEMINI_API_KEY ||
   "";
 
 const callGemini = async (action, params = {}) => {
   const apiKey = getGeminiKey();
   if (!apiKey) {
-    throw new Error("Configure a variável GEMINI_API_KEY na Cloudflare.");
+    throw new Error("VITE_GEMINI_API_KEY não encontrada nas variáveis da Cloudflare.");
   }
 
   const prompt = params.prompt || params.text || "";
@@ -26,7 +25,7 @@ const callGemini = async (action, params = {}) => {
     }
 
     const res = await fetch(
-      `${GEMINI_API}/v1beta/models/gemini-2.5-flash:generateContent?key=${apiKey}`,
+      `${GEMINI_HOST}/v1beta/models/gemini-2.5-flash:generateContent?key=${apiKey}`,
       {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -35,7 +34,9 @@ const callGemini = async (action, params = {}) => {
     );
 
     const data = await res.json();
-    if (!res.ok) throw new Error(data.error?.message || "Erro na API Gemini");
+    if (!res.ok) {
+      throw new Error(data.error?.message || "Erro na API Gemini");
+    }
 
     const text = data.candidates?.at(0)?.content?.parts?.at(0)?.text || "";
     return params.response_json_schema ? JSON.parse(text) : text;
@@ -43,7 +44,7 @@ const callGemini = async (action, params = {}) => {
 
   if (action === "GenerateImage") {
     const res = await fetch(
-      `${GEMINI_API}/v1beta/models/imagen-3.0-generate-002:predict?key=${apiKey}`,
+      `${GEMINI_HOST}/v1beta/models/imagen-3.0-generate-002:predict?key=${apiKey}`,
       {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -61,12 +62,12 @@ const callGemini = async (action, params = {}) => {
 
   if (action === "GenerateSpeech") {
     const res = await fetch(
-      `${GEMINI_API}/v1beta/models/gemini-2.5-flash-preview-tts:generateContent?key=${apiKey}`,
+      `${GEMINI_HOST}/v1beta/models/gemini-2.5-flash-preview-tts:generateContent?key=${apiKey}`,
       {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          contents: [{ parts: [{ text: `Fale de forma simpática em português: ${prompt}` }] }],
+          contents: [{ parts: [{ text: `Fale de forma simpática em português do Brasil: ${prompt}` }] }],
           generationConfig: {
             responseModalities: ["AUDIO"],
             speechConfig: {
