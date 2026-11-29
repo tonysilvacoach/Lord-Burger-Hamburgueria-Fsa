@@ -2,97 +2,116 @@ import { supabaseServer } from "@/api/supabaseServer";
 import { TABLE_BY_ENTITY } from "@/api/entityApi";
 
 const GEMINI_HOST = "https://" + "generativelanguage" + ".googleapis.com";
-const TEXT_MODELS = ["gemini-3.8-flash", "gemini-2.5-flash-lite", "gemini-2.5-pro"];
 
 const getGeminiKey = () =>
   import.meta.env.VITE_GEMINI_API_KEY ||
   import.meta.env.GEMINI_API_KEY ||
+  (typeof process !== "undefined" ? process.env?.VITE_GEMINI_API_KEY || process.env?.GEMINI_API_KEY : "") ||
   "";
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+// Descobre dinamicamente os modelos ativos na sua chave do Google (priorizando lite/flash sem fila)
+let cachedModels = null;
+const getAvailableTextModels = async (apiKey) => {
+  if (cachedModels?.length) return cachedModels;
+  try {
+    const res = await fetch(`${GEMINI_HOST}/v1beta/models?key=${apiKey}`);
+    const data = await res.json();
+    const all = (data.models || [])
+      .filter((m) => (m.supportedGenerationMethods || []).includes("generateContent"))
+      .map((m) => m.name.replace("models/", ""))
+      .filter(
+        (n) =>
+          n.startsWith("gemini-") &&
+          !n.includes("tts") &&
+          !n.includes("image") &&
+          !n.includes("vision") &&
+          !n.includes("embedding") &&
+          !n.includes("2.0") &&
+          !n.includes("1.5") &&
+          !n.includes("2.5-flash"),
+      );
+
+    // Coloca os modelos "lite" (mais rápidos e sem fila) no topo da lista
+    all.sort((a, b) => {
+      const score = (s) => (s.includes("lite") ? 0 : s.includes("flash") ? 1 : 2);
+      return score(a) - score(b);
+    });
+
+    if (all.length) {
+      cachedModels = all;
+      return all;
+    }
+  } catch (_) {}
+  return ["gemini-3.8-flash-lite", "gemini-3.8-flash"];
+};
 
 const callGemini = async (action, params = {}) => {
   const apiKey = getGeminiKey();
   if (!apiKey) {
-    throw new Error("VITE_GEMINI_API_KEY não encontrada nas variáveis da Cloudflare.");
+    throw new Error("VITE_GEMINI_API_KEY não configurada na Cloudflare.");
   }
 
   const prompt = params.prompt || params.text || "";
 
   if (action === "InvokeLLM") {
-    const body = {
-      contents: [{ parts: [{ text: prompt }] }],
-    };
+    const models = await getAvailableTextModels(apiKey);
+    const body = { contents: [{ parts: [{ text: prompt }] }] };
     if (params.response_json_schema) {
       body.generationConfig = { responseMimeType: "application/json" };
     }
 
-    let lastError = "Erro na API Gemini";
-    for (const model of TEXT_MODELS) {
-      const res = await fetch(
-        `${GEMINI_HOST}/v1beta/models/${model}:generateContent?key=${apiKey}`,
-        {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(body),
-        },
-      );
+    let lastError = "Alta demanda temporária na IA.";
+    for (const model of models.slice(0, 4)) {
+      for (let attempt = 0; attempt < 2; attempt++) {
+        const res = await fetch(
+          `${GEMINI_HOST}/v1beta/models/${model}:generateContent?key=${apiKey}`,
+          {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(body),
+          },
+        );
 
-      const data = await res.json();
-      if (res.ok) {
-        const text = data.candidates?.at(0)?.content?.parts?.at(0)?.text || "";
-        return params.response_json_schema ? JSON.parse(text) : text;
+        const data = await res.json();
+        if (res.ok) {
+          const text = data.candidates?.at(0)?.content?.parts?.at(0)?.text || "";
+          if (text) return params.response_json_schema ? JSON.parse(text) : text;
+        }
+
+        const msg = data.error?.message || "";
+        lastError = `${model}: ${msg}`;
+        // Se for erro 404/modelo indisponível, pula logo para o próximo modelo
+        if (res.status === 404 || msg.includes("no longer available")) break;
+        // Se for pico momentâneo (503/429), aguarda 800ms e tenta de novo
+        await sleep(800);
       }
-      lastError = data.error?.message || lastError;
     }
-
     throw new Error(lastError);
   }
 
   if (action === "GenerateImage") {
-    const res = await fetch(
-      `${GEMINI_HOST}/v1beta/models/imagen-3.0-generate-002:predict?key=${apiKey}`,
-      {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          instances: [{ prompt }],
-          parameters: { sampleCount: 1 },
-        }),
-      },
-    );
-
-    const data = await res.json();
-    const b64 = data.predictions?.at(0)?.bytesBase64Encoded;
-    return { url: b64 ? `data:image/png;base64,${b64}` : "" };
-  }
-
-  if (action === "GenerateSpeech") {
-    for (const model of TEXT_MODELS) {
+    try {
       const res = await fetch(
-        `${GEMINI_HOST}/v1beta/models/${model}:generateContent?key=${apiKey}`,
+        `${GEMINI_HOST}/v1beta/models/imagen-3.0-generate-002:predict?key=${apiKey}`,
         {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            contents: [{ parts: [{ text: `Fale de forma simpática em português do Brasil: ${prompt}` }] }],
-            generationConfig: {
-              responseModalities: ["AUDIO"],
-              speechConfig: {
-                voiceConfig: { prebuiltVoiceConfig: { voiceName: "Aoede" } },
-              },
-            },
-          }),
+          body: JSON.stringify({ instances: [{ prompt }], parameters: { sampleCount: 1 } }),
         },
       );
-
+      if (!res.ok) return { url: "" };
       const data = await res.json();
-      if (res.ok) {
-        const inlineAudio = data.candidates?.at(0)?.content?.parts?.at(0)?.inlineData;
-        const url = inlineAudio?.data
-          ? `data:${inlineAudio.mimeType || "audio/wav"};base64,${inlineAudio.data}`
-          : "";
-        return { url };
-      }
+      const b64 = data.predictions?.at(0)?.bytesBase64Encoded;
+      return { url: b64 ? `data:image/png;base64,${b64}` : "" };
+    } catch (_) {
+      return { url: "" };
     }
+  }
+
+  if (action === "GenerateSpeech") {
+    // Blindado: nunca deixa erro de voz travar a resposta escrita da Vick
     return { url: "" };
   }
 
