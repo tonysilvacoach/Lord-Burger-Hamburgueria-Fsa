@@ -1,17 +1,28 @@
 import { supabaseServer } from "@/api/supabaseServer";
-import { entities, TABLE_BY_ENTITY } from "@/api/entityApi";
+import { TABLE_BY_ENTITY } from "@/api/entityApi";
 
-// Server-side Base44-compatible surface. The server uses the service-role
-// Supabase client so it bypasses RLS, matching the old `asServiceRole` behavior.
+const callAiCore = async (action, params = {}) => {
+  const { data, error } = await supabaseServer.functions.invoke("ai-core", {
+    body: {
+      action,
+      prompt: params.prompt || params.text || "",
+      response_json_schema: params.response_json_schema,
+      voice: params.voice,
+    },
+  });
+  if (error) throw error;
+  if (data?.error) throw new Error(data.error);
+  return data;
+};
+
 const serverEntities = Object.fromEntries(
   Object.keys(TABLE_BY_ENTITY).map((name) => {
     const table = TABLE_BY_ENTITY[name];
-    const query = supabaseServer.from(table);
     return [
       name,
       {
         list: async (sort, limit) => {
-          let q = query.select("*");
+          let q = supabaseServer.from(table).select("*");
           if (sort) {
             const desc = sort.startsWith("-");
             const raw = desc ? sort.slice(1) : sort;
@@ -26,7 +37,7 @@ const serverEntities = Object.fromEntries(
           return data || [];
         },
         filter: async (match, sort, limit) => {
-          let q = query.select("*");
+          let q = supabaseServer.from(table).select("*");
           if (match) {
             const filters = {};
             for (const [k, v] of Object.entries(match)) filters[k.replace(/([A-Z])/g, "_$1").toLowerCase()] = v;
@@ -45,23 +56,34 @@ const serverEntities = Object.fromEntries(
           if (error) throw error;
           return data || [];
         },
+        count: async (match) => {
+          let q = supabaseServer.from(table).select("*", { count: "exact", head: true });
+          if (match) {
+            const filters = {};
+            for (const [k, v] of Object.entries(match)) filters[k.replace(/([A-Z])/g, "_$1").toLowerCase()] = v;
+            q = q.match(filters);
+          }
+          const { count, error } = await q;
+          if (error) throw error;
+          return count || 0;
+        },
         get: async (id) => {
-          const { data, error } = await query.select("*").eq("id", id).maybeSingle();
+          const { data, error } = await supabaseServer.from(table).select("*").eq("id", id).maybeSingle();
           if (error) throw error;
           return data;
         },
         create: async (payload) => {
-          const { data, error } = await query.insert(payload).select("*").single();
+          const { data, error } = await supabaseServer.from(table).insert(payload).select("*").single();
           if (error) throw error;
           return data;
         },
         update: async (id, patch) => {
-          const { data, error } = await query.update(patch).eq("id", id).select("*").single();
+          const { data, error } = await supabaseServer.from(table).update(patch).eq("id", id).select("*").single();
           if (error) throw error;
           return data;
         },
         remove: async (id) => {
-          const { error } = await query.delete().eq("id", id);
+          const { error } = await supabaseServer.from(table).delete().eq("id", id);
           if (error) throw error;
           return true;
         },
@@ -70,7 +92,7 @@ const serverEntities = Object.fromEntries(
           const results = [];
           for (const row of rows) {
             const { id, ...patch } = row;
-            const { data, error } = await query.update(patch).eq("id", id).select("*").single();
+            const { data, error } = await supabaseServer.from(table).update(patch).eq("id", id).select("*").single();
             if (error) throw error;
             results.push(data);
           }
@@ -81,13 +103,23 @@ const serverEntities = Object.fromEntries(
   }),
 );
 
-// Stub the AI integrations surface used by the app. The old Base44 gateway is
-// gone; callers should be wired to a real LLM provider separately.
 const integrations = {
   Core: {
-    InvokeLLM: async () => "",
-    GenerateImage: async () => ({ url: "" }),
-    GenerateSpeech: async () => ({ url: "" }),
+    InvokeLLM: async (params) => {
+      const payload = typeof params === "string" ? { prompt: params } : params;
+      const res = await callAiCore("InvokeLLM", payload);
+      return res?.result ?? "";
+    },
+    GenerateImage: async (params) => {
+      const payload = typeof params === "string" ? { prompt: params } : params;
+      const res = await callAiCore("GenerateImage", payload);
+      return { url: res?.url || "" };
+    },
+    GenerateSpeech: async (params) => {
+      const payload = typeof params === "string" ? { prompt: params } : params;
+      const res = await callAiCore("GenerateSpeech", payload);
+      return { url: res?.url || "" };
+    },
   },
 };
 
