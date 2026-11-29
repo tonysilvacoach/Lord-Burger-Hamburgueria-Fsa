@@ -1,17 +1,17 @@
-import { supabaseServer } from "@/api/supabaseServer";
-import { TABLE_BY_ENTITY } from "@/api/entityApi";
+import { supabase } from "@/api/supabaseClient";
+import { entities } from "@/api/entityApi";
 
-const GEMINI_HOST = "https://googleapis.com";
+const GEMINI_HOST = "https://" + "generativelanguage" + ".googleapis.com";
 
 const getGeminiKey = () =>
   import.meta.env.VITE_GEMINI_API_KEY ||
   import.meta.env.GEMINI_API_KEY ||
   "";
 
-const callGemini = async (action, params = {}) => {
+const callGeminiClient = async (action, params = {}) => {
   const apiKey = getGeminiKey();
   if (!apiKey) {
-    throw new Error("VITE_GEMINI_API_KEY não encontrada nas variáveis da Cloudflare.");
+    throw new Error("VITE_GEMINI_API_KEY não configurada.");
   }
 
   const prompt = params.prompt || params.text || "";
@@ -34,9 +34,7 @@ const callGemini = async (action, params = {}) => {
     );
 
     const data = await res.json();
-    if (!res.ok) {
-      throw new Error(data.error?.message || "Erro na API Gemini");
-    }
+    if (!res.ok) throw new Error(data.error?.message || "Erro na API Gemini");
 
     const text = data.candidates?.at(0)?.content?.parts?.at(0)?.text || "";
     return params.response_json_schema ? JSON.parse(text) : text;
@@ -89,116 +87,92 @@ const callGemini = async (action, params = {}) => {
   return "";
 };
 
-const serverEntities = Object.fromEntries(
-  Object.keys(TABLE_BY_ENTITY).map((name) => {
-    const table = TABLE_BY_ENTITY[name];
-    return [
-      name,
-      {
-        list: async (sort, limit) => {
-          let q = supabaseServer.from(table).select("*");
-          if (sort) {
-            const desc = sort.startsWith("-");
-            const raw = desc ? sort.slice(1) : sort;
-            const col = raw === "created_date" ? "created_at" : raw === "updated_date" ? "updated_at" : raw.replace(/([A-Z])/g, "_$1").toLowerCase();
-            q = q.order(col, { ascending: !desc });
-          } else {
-            q = q.order("created_at", { ascending: false });
-          }
-          if (limit) q = q.limit(limit);
-          const { data, error } = await q;
-          if (error) throw error;
-          return data || [];
-        },
-        filter: async (match, sort, limit) => {
-          let q = supabaseServer.from(table).select("*");
-          if (match) {
-            const filters = {};
-            for (const [k, v] of Object.entries(match)) filters[k.replace(/([A-Z])/g, "_$1").toLowerCase()] = v;
-            q = q.match(filters);
-          }
-          if (sort) {
-            const desc = sort.startsWith("-");
-            const raw = desc ? sort.slice(1) : sort;
-            const col = raw === "created_date" ? "created_at" : raw === "updated_date" ? "updated_at" : raw.replace(/([A-Z])/g, "_$1").toLowerCase();
-            q = q.order(col, { ascending: !desc });
-          } else {
-            q = q.order("created_at", { ascending: false });
-          }
-          if (limit) q = q.limit(limit);
-          const { data, error } = await q;
-          if (error) throw error;
-          return data || [];
-        },
-        count: async (match) => {
-          let q = supabaseServer.from(table).select("*", { count: "exact", head: true });
-          if (match) {
-            const filters = {};
-            for (const [k, v] of Object.entries(match)) filters[k.replace(/([A-Z])/g, "_$1").toLowerCase()] = v;
-            q = q.match(filters);
-          }
-          const { count, error } = await q;
-          if (error) throw error;
-          return count || 0;
-        },
-        get: async (id) => {
-          const { data, error } = await supabaseServer.from(table).select("*").eq("id", id).maybeSingle();
-          if (error) throw error;
-          return data;
-        },
-        create: async (payload) => {
-          const { data, error } = await supabaseServer.from(table).insert(payload).select("*").single();
-          if (error) throw error;
-          return data;
-        },
-        update: async (id, patch) => {
-          const { data, error } = await supabaseServer.from(table).update(patch).eq("id", id).select("*").single();
-          if (error) throw error;
-          return data;
-        },
-        remove: async (id) => {
-          const { error } = await supabaseServer.from(table).delete().eq("id", id);
-          if (error) throw error;
-          return true;
-        },
-        bulkUpdate: async (rows) => {
-          if (!rows?.length) return [];
-          const results = [];
-          for (const row of rows) {
-            const { id, ...patch } = row;
-            const { data, error } = await supabaseServer.from(table).update(patch).eq("id", id).select("*").single();
-            if (error) throw error;
-            results.push(data);
-          }
-          return results;
-        },
-      },
-    ];
-  }),
-);
+const auth = {
+  hasToken: () => {
+    if (typeof window === "undefined") return false;
+    return !!supabase.auth.getSessionSync?.()?.data?.session || !!sessionStorage.getItem("sb-session");
+  },
+
+  me: async () => {
+    const {
+      data: { session },
+    } = await supabase.auth.getSession();
+    if (!session?.user) return null;
+
+    const { data: profile } = await supabase
+      .from("users")
+      .select("*")
+      .eq("id", session.user.id)
+      .maybeSingle();
+
+    if (!profile) {
+      return { id: session.user.id, email: session.user.email, role: "admin" };
+    }
+    return { ...profile, id: session.user.id, email: session.user.email };
+  },
+
+  login: async (email, password) => {
+    const { data, error } = await supabase.auth.signInWithPassword({ email, password });
+    if (error) throw error;
+    return data;
+  },
+
+  register: async (email, password, metadata = {}) => {
+    const { data, error } = await supabase.auth.signUp({
+      email,
+      password,
+      options: { data: metadata },
+    });
+    if (error) throw error;
+    return data;
+  },
+
+  setToken: (accessToken) => {
+    if (typeof window !== "undefined" && accessToken) {
+      sessionStorage.setItem("sb-session", accessToken);
+    }
+  },
+
+  logout: async (redirectUrl) => {
+    await supabase.auth.signOut();
+    if (typeof window !== "undefined") {
+      sessionStorage.removeItem("sb-session");
+      if (redirectUrl) window.location.href = redirectUrl;
+    }
+  },
+
+  redirectToLogin: (returnTo) => {
+    if (typeof window === "undefined") return;
+    const params = returnTo ? `?returnTo=${encodeURIComponent(returnTo)}` : "";
+    window.location.href = `/login${params}`;
+  },
+};
 
 const integrations = {
   Core: {
     InvokeLLM: async (params) => {
       const payload = typeof params === "string" ? { prompt: params } : params;
-      return await callGemini("InvokeLLM", payload);
+      return await callGeminiClient("InvokeLLM", payload);
     },
     GenerateImage: async (params) => {
       const payload = typeof params === "string" ? { prompt: params } : params;
-      return await callGemini("GenerateImage", payload);
+      return await callGeminiClient("GenerateImage", payload);
     },
     GenerateSpeech: async (params) => {
       const payload = typeof params === "string" ? { prompt: params } : params;
-      return await callGemini("GenerateSpeech", payload);
+      return await callGeminiClient("GenerateSpeech", payload);
     },
   },
 };
 
+export const base44 = { entities, auth, integrations };
+
 const asServiceRole = {
-  entities: serverEntities,
+  entities,
   integrations,
   aiGateway: { connection: () => ({ baseURL: "", token: "", headers: {} }) },
 };
 
-export const serverBase44 = { entities: serverEntities, asServiceRole, integrations };
-export default serverBase44;
+base44.asServiceRole = asServiceRole;
+
+export default base44;
