@@ -1,14 +1,12 @@
 import { supabaseServer } from "@/api/supabaseServer";
 import { TABLE_BY_ENTITY } from "@/api/entityApi";
 
+const SUPABASE_PROJECT_URL = "https://supabase.co";
+
 const callAiCore = async (action, params = {}) => {
-  const supabaseUrl =
-    import.meta.env.SUPABASE_URL ||
-    import.meta.env.VITE_SUPABASE_URL ||
-    "https://supabase.co";
   const anonKey =
-    import.meta.env.SUPABASE_ANON_KEY ||
     import.meta.env.VITE_SUPABASE_ANON_KEY ||
+    import.meta.env.SUPABASE_ANON_KEY ||
     "";
 
   const headers = { "Content-Type": "application/json" };
@@ -17,7 +15,8 @@ const callAiCore = async (action, params = {}) => {
     headers.Authorization = `Bearer ${anonKey}`;
   }
 
-  const res = await fetch(`${supabaseUrl}/functions/v1/ai-core`, {
+  const endpoint = `${SUPABASE_PROJECT_URL}/functions/v1/ai-core`;
+  const res = await fetch(endpoint, {
     method: "POST",
     headers,
     body: JSON.stringify({
@@ -28,7 +27,14 @@ const callAiCore = async (action, params = {}) => {
     }),
   });
 
-  const data = await res.json();
+  const rawText = await res.text();
+  let data;
+  try {
+    data = JSON.parse(rawText);
+  } catch {
+    throw new Error(`Resposta inválida de ${endpoint} (HTTP ${res.status}): ${rawText.slice(0, 120)}`);
+  }
+
   if (!res.ok || data?.error) {
     throw new Error(data?.error || `Erro HTTP ${res.status}`);
   }
