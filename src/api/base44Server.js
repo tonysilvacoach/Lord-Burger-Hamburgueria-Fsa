@@ -9,11 +9,9 @@ const getGeminiKey = () =>
   (typeof process !== "undefined" ? process.env?.VITE_GEMINI_API_KEY || process.env?.GEMINI_API_KEY : "") ||
   "";
 
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-
-// Prioriza os modelos mais inteligentes (Flash completo / Pro) e mantém o Lite apenas como reserva rápida
+// Coloca os modelos "lite" em 1º lugar (resposta imediata sem fila, exatamente como funcionou antes!)
 let cachedModels = null;
-const getSmartModels = async (apiKey) => {
+const getAvailableTextModels = async (apiKey) => {
   if (cachedModels?.length) return cachedModels;
   try {
     const res = await fetch(`${GEMINI_HOST}/v1beta/models?key=${apiKey}`);
@@ -33,15 +31,9 @@ const getSmartModels = async (apiKey) => {
           !n.includes("2.5-flash"),
       );
 
-    // Ordem de inteligência: 1º Flash principal (não-lite), 2º Pro, 3º Lite (backup sem fila)
     all.sort((a, b) => {
-      const rank = (s) => {
-        if (s.includes("flash") && !s.includes("lite")) return 0;
-        if (s.includes("pro")) return 1;
-        if (s.includes("lite")) return 2;
-        return 3;
-      };
-      return rank(a) - rank(b);
+      const score = (s) => (s.includes("lite") ? 0 : s.includes("flash") ? 1 : 2);
+      return score(a) - score(b);
     });
 
     if (all.length) {
@@ -49,7 +41,7 @@ const getSmartModels = async (apiKey) => {
       return all;
     }
   } catch (_) {}
-  return ["gemini-3.8-flash", "gemini-3.8-pro", "gemini-3.8-flash-lite"];
+  return ["gemini-3.8-flash-lite", "gemini-3.8-flash"];
 };
 
 const callGemini = async (action, params = {}) => {
@@ -61,10 +53,10 @@ const callGemini = async (action, params = {}) => {
   const prompt = params.prompt || params.text || "";
 
   if (action === "InvokeLLM") {
-    const models = await getSmartModels(apiKey);
+    const models = await getAvailableTextModels(apiKey);
     const generationConfig = params.response_json_schema
-      ? { responseMimeType: "application/json", temperature: 0.4, maxOutputTokens: 2048 }
-      : { temperature: 0.65, topP: 0.92, maxOutputTokens: 1024 };
+      ? { responseMimeType: "application/json", temperature: 0.4 }
+      : { temperature: 0.7, maxOutputTokens: 900 };
 
     const body = {
       contents: [{ parts: [{ text: prompt }] }],
@@ -72,29 +64,24 @@ const callGemini = async (action, params = {}) => {
     };
 
     let lastError = "Alta demanda temporária na IA.";
-    for (const model of models.slice(0, 5)) {
-      for (let attempt = 0; attempt < 2; attempt++) {
-        const res = await fetch(
-          `${GEMINI_HOST}/v1beta/models/${model}:generateContent?key=${apiKey}`,
-          {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify(body),
-          },
-        );
+    for (const model of models.slice(0, 3)) {
+      const res = await fetch(
+        `${GEMINI_HOST}/v1beta/models/${model}:generateContent?key=${apiKey}`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(body),
+        },
+      );
 
-        const data = await res.json();
-        if (res.ok) {
-          const parts = data.candidates?.at(0)?.content?.parts || [];
-          const text = parts.map((p) => p.text || "").join("").trim();
-          if (text) return params.response_json_schema ? JSON.parse(text) : text;
-        }
-
-        const msg = data.error?.message || "";
-        lastError = `${model}: ${msg}`;
-        if (res.status === 404 || msg.includes("no longer available")) break;
-        await sleep(600);
+      const data = await res.json();
+      if (res.ok) {
+        const parts = data.candidates?.at(0)?.content?.parts || [];
+        const text = parts.map((p) => p.text || "").join("").trim();
+        if (text) return params.response_json_schema ? JSON.parse(text) : text;
       }
+
+      lastError = `${model}: ${data.error?.message || "ocupado"}`;
     }
     throw new Error(lastError);
   }
