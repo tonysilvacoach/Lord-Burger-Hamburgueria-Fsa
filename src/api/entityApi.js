@@ -1,6 +1,5 @@
 import { supabase } from "@/api/supabaseClient";
 
-// Maps Base44 entity names to Supabase table names (snake_case, pluralized).
 const TABLE_BY_ENTITY = {
   User: "users",
   Order: "orders",
@@ -139,8 +138,9 @@ const entityApi = (entityName) => ({
 
   subscribe: (callback) => {
     const table = TABLE_BY_ENTITY[entityName];
+    const uniqueChannel = `public.${table}.${Math.random().toString(36).slice(2)}`;
     const channel = supabase
-      .channel(`public.${table}`)
+      .channel(uniqueChannel)
       .on("postgres_changes", { event: "*", schema: "public", table }, (payload) => {
         const event =
           payload.eventType === "INSERT"
