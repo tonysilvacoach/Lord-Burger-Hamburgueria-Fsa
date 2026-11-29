@@ -1,6 +1,15 @@
 import { supabase } from "@/api/supabaseClient";
 import { entities } from "@/api/entityApi";
 
+const invokeAiCore = async (action, params = {}) => {
+  const { data, error } = await supabase.functions.invoke("ai-core", {
+    body: { action, ...params },
+  });
+  if (error) throw error;
+  if (data?.error) throw new Error(data.error);
+  return data;
+};
+
 const auth = {
   hasToken: () => {
     if (typeof window === "undefined") return false;
@@ -62,18 +71,32 @@ const auth = {
   },
 };
 
-export const base44 = { entities, auth };
+const integrations = {
+  Core: {
+    InvokeLLM: async (params) => {
+      const payload = typeof params === "string" ? { prompt: params } : params;
+      const res = await invokeAiCore("InvokeLLM", payload);
+      return res?.result ?? "";
+    },
+    GenerateImage: async (params) => {
+      const payload = typeof params === "string" ? { prompt: params } : params;
+      const res = await invokeAiCore("GenerateImage", payload);
+      return { url: res?.url || "" };
+    },
+    GenerateSpeech: async (params) => {
+      const payload = typeof params === "string" ? { prompt: params } : params;
+      const res = await invokeAiCore("GenerateSpeech", payload);
+      return { url: res?.url || "" };
+    },
+  },
+};
+
+export const base44 = { entities, auth, integrations };
 
 const asServiceRole = {
   entities,
+  integrations,
   aiGateway: { connection: () => ({ baseURL: "", token: "", headers: {} }) },
-  integrations: {
-    Core: {
-      InvokeLLM: async () => "",
-      GenerateImage: async () => ({ url: "" }),
-      GenerateSpeech: async () => ({ url: "" }),
-    },
-  },
 };
 
 base44.asServiceRole = asServiceRole;
