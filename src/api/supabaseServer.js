@@ -8,8 +8,6 @@ if (!supabaseUrl || (!serviceRoleKey && !anonKey)) {
   throw new Error("Missing SUPABASE_URL or SUPABASE_SERVICE_ROLE_KEY/SUPABASE_ANON_KEY in env");
 }
 
-// Prefer the service role key on the server (bypasses RLS for server functions).
-// Falls back to anon if the service role key is not configured.
 export const supabaseServer = createClient(supabaseUrl, serviceRoleKey || anonKey, {
   auth: { persistSession: false, autoRefreshToken: false },
 });
