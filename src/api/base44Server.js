@@ -2,16 +2,36 @@ import { supabaseServer } from "@/api/supabaseServer";
 import { TABLE_BY_ENTITY } from "@/api/entityApi";
 
 const callAiCore = async (action, params = {}) => {
-  const { data, error } = await supabaseServer.functions.invoke("ai-core", {
-    body: {
+  const supabaseUrl =
+    import.meta.env.SUPABASE_URL ||
+    import.meta.env.VITE_SUPABASE_URL ||
+    "https://supabase.co";
+  const anonKey =
+    import.meta.env.SUPABASE_ANON_KEY ||
+    import.meta.env.VITE_SUPABASE_ANON_KEY ||
+    "";
+
+  const headers = { "Content-Type": "application/json" };
+  if (anonKey) {
+    headers.apikey = anonKey;
+    headers.Authorization = `Bearer ${anonKey}`;
+  }
+
+  const res = await fetch(`${supabaseUrl}/functions/v1/ai-core`, {
+    method: "POST",
+    headers,
+    body: JSON.stringify({
       action,
       prompt: params.prompt || params.text || "",
       response_json_schema: params.response_json_schema,
       voice: params.voice,
-    },
+    }),
   });
-  if (error) throw error;
-  if (data?.error) throw new Error(data.error);
+
+  const data = await res.json();
+  if (!res.ok || data?.error) {
+    throw new Error(data?.error || `Erro HTTP ${res.status}`);
+  }
   return data;
 };
 
