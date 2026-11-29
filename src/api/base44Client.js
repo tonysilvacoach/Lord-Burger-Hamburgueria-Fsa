@@ -25,7 +25,7 @@ const callGeminiClient = async (action, params = {}) => {
     }
 
     const res = await fetch(
-      `${GEMINI_HOST}/v1beta/models/gemini-2.5-flash:generateContent?key=${apiKey}`,
+      `${GEMINI_HOST}/v1beta/models/gemini-3.8-flash:generateContent?key=${apiKey}`,
       {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -60,7 +60,7 @@ const callGeminiClient = async (action, params = {}) => {
 
   if (action === "GenerateSpeech") {
     const res = await fetch(
-      `${GEMINI_HOST}/v1beta/models/gemini-2.5-flash-preview-tts:generateContent?key=${apiKey}`,
+      `${GEMINI_HOST}/v1beta/models/gemini-3.8-flash:generateContent?key=${apiKey}`,
       {
         method: "POST",
         headers: { "Content-Type": "application/json" },
