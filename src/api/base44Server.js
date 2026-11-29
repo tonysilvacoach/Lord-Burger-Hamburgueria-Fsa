@@ -1,12 +1,12 @@
 import { supabaseServer } from "@/api/supabaseServer";
 import { TABLE_BY_ENTITY } from "@/api/entityApi";
 
-const SUPABASE_PROJECT_URL = "https://supabase.co";
-
 const callAiCore = async (action, params = {}) => {
+  const baseUrl = String(supabaseServer.supabaseUrl || "").replace(/\/$/, "");
   const anonKey =
     import.meta.env.VITE_SUPABASE_ANON_KEY ||
     import.meta.env.SUPABASE_ANON_KEY ||
+    supabaseServer.supabaseKey ||
     "";
 
   const headers = { "Content-Type": "application/json" };
@@ -15,7 +15,7 @@ const callAiCore = async (action, params = {}) => {
     headers.Authorization = `Bearer ${anonKey}`;
   }
 
-  const endpoint = `${SUPABASE_PROJECT_URL}/functions/v1/ai-core`;
+  const endpoint = `${baseUrl}/functions/v1/ai-core`;
   const res = await fetch(endpoint, {
     method: "POST",
     headers,
