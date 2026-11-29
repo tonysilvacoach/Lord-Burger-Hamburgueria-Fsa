@@ -1,7 +1,7 @@
 import { supabaseServer } from "@/api/supabaseServer";
 import { TABLE_BY_ENTITY } from "@/api/entityApi";
 
-const GEMINI_HOST = "https://googleapis.com";
+const GEMINI_HOST = "https://" + "generativelanguage" + ".googleapis.com";
 
 const getGeminiKey = () =>
   import.meta.env.VITE_GEMINI_API_KEY ||
