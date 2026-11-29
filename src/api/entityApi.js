@@ -23,13 +23,10 @@ const TABLE_BY_ENTITY = {
   WhatsAppConversation: "whatsapp_conversations",
 };
 
-// Base44 sorts use the raw field name with a leading "-" for descending.
-// Supabase expects the column name (snake_case) with prefixed "-" for desc.
 const toSortColumn = (field) => {
   if (!field) return "created_at";
   const desc = field.startsWith("-");
   const raw = desc ? field.slice(1) : field;
-  // created_date and updated_date map to created_at/updated_at
   const col =
     raw === "created_date" ? "created_at" : raw === "updated_date" ? "updated_at" : raw.replace(/([A-Z])/g, "_$1").toLowerCase();
   return desc ? `-${col}` : col;
@@ -45,7 +42,6 @@ const toFilters = (match) => {
   return out;
 };
 
-// Build a query builder for an entity, applying sort and filters.
 const buildQuery = (entityName, { sort, limit, match } = {}) => {
   const table = TABLE_BY_ENTITY[entityName];
   if (!table) throw new Error(`Unknown entity: ${entityName}`);
@@ -62,7 +58,6 @@ const buildQuery = (entityName, { sort, limit, match } = {}) => {
   return query;
 };
 
-// Create a per-entity API matching the Base44 SDK shape.
 const entityApi = (entityName) => ({
   list: async (sort, limit) => {
     const { data, error } = await buildQuery(entityName, { sort, limit });
@@ -74,6 +69,16 @@ const entityApi = (entityName) => ({
     const { data, error } = await buildQuery(entityName, { match, sort, limit });
     if (error) throw error;
     return data || [];
+  },
+
+  count: async (match) => {
+    const table = TABLE_BY_ENTITY[entityName];
+    if (!table) throw new Error(`Unknown entity: ${entityName}`);
+    let query = supabase.from(table).select("*", { count: "exact", head: true });
+    if (match) query = query.match(toFilters(match));
+    const { count, error } = await query;
+    if (error) throw error;
+    return count || 0;
   },
 
   get: async (id) => {
@@ -90,6 +95,14 @@ const entityApi = (entityName) => ({
     return data;
   },
 
+  bulkCreate: async (rows) => {
+    if (!rows?.length) return [];
+    const table = TABLE_BY_ENTITY[entityName];
+    const { data, error } = await supabase.from(table).insert(rows).select("*");
+    if (error) throw error;
+    return data || [];
+  },
+
   update: async (id, patch) => {
     const table = TABLE_BY_ENTITY[entityName];
     const { data, error } = await supabase.from(table).update(patch).eq("id", id).select("*").single();
@@ -98,6 +111,13 @@ const entityApi = (entityName) => ({
   },
 
   remove: async (id) => {
+    const table = TABLE_BY_ENTITY[entityName];
+    const { error } = await supabase.from(table).delete().eq("id", id);
+    if (error) throw error;
+    return true;
+  },
+
+  delete: async (id) => {
     const table = TABLE_BY_ENTITY[entityName];
     const { error } = await supabase.from(table).delete().eq("id", id);
     if (error) throw error;
@@ -117,7 +137,6 @@ const entityApi = (entityName) => ({
     return results;
   },
 
-  // Realtime subscription. Returns an unsubscribe function.
   subscribe: (callback) => {
     const table = TABLE_BY_ENTITY[entityName];
     const channel = supabase
