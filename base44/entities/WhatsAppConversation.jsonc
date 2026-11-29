@@ -1,0 +1,123 @@
+{
+  "name": "WhatsAppConversation",
+  "type": "object",
+  "properties": {
+    "restaurant_id": {
+      "type": "string",
+      "description": "Loja (StoreConfig) que atende a conversa"
+    },
+    "customer_phone": {
+      "type": "string"
+    },
+    "customer_name": {
+      "type": "string"
+    },
+    "funnel_status": {
+      "type": "string",
+      "enum": [
+        "novo_lead",
+        "em_atendimento",
+        "carrinho_abandonado",
+        "convertido"
+      ],
+      "enumColors": [
+        "blue",
+        "yellow",
+        "purple",
+        "green"
+      ],
+      "default": "novo_lead",
+      "description": "Etapa do funil na atendente Vick"
+    },
+    "last_message": {
+      "type": "string"
+    },
+    "messages": {
+      "type": "array",
+      "description": "Hist\u00f3rico da conversa",
+      "items": {
+        "type": "object",
+        "properties": {
+          "from": {
+            "type": "string",
+            "enum": [
+              "cliente",
+              "vick"
+            ],
+            "enumColors": [
+              "gray",
+              "purple"
+            ]
+          },
+          "text": {
+            "type": "string"
+          },
+          "at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      }
+    },
+    "order_id": {
+      "type": "string",
+      "description": "Pedido gerado a partir da conversa"
+    },
+    "updated_at": {
+      "type": "string",
+      "format": "date-time"
+    }
+  },
+  "required": [
+    "customer_phone"
+  ],
+  "rls": {
+    "read": {
+      "$or": [
+        {
+          "user_condition": {
+            "role": "admin"
+          }
+        },
+        {
+          "user_condition": {
+            "role": "user"
+          }
+        }
+      ]
+    },
+    "create": {
+      "$or": [
+        {
+          "user_condition": {
+            "role": "admin"
+          }
+        },
+        {
+          "user_condition": {
+            "role": "user"
+          }
+        }
+      ]
+    },
+    "update": {
+      "$or": [
+        {
+          "user_condition": {
+            "role": "admin"
+          }
+        },
+        {
+          "user_condition": {
+            "role": "user"
+          }
+        }
+      ]
+    },
+    "delete": {
+      "user_condition": {
+        "role": "admin"
+      }
+    }
+  }
+}

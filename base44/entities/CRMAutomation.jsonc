@@ -1,0 +1,111 @@
+{
+  "name": "CRMAutomation",
+  "type": "object",
+  "properties": {
+    "restaurant_id": {
+      "type": "string",
+      "description": "Loja (StoreConfig) dona do disparo"
+    },
+    "customer_id": {
+      "type": "string",
+      "description": "Cliente alvo do disparo (Marta)"
+    },
+    "customer_name": {
+      "type": "string"
+    },
+    "customer_phone": {
+      "type": "string"
+    },
+    "blast_type": {
+      "type": "string",
+      "enum": [
+        "recuperacao_15min",
+        "recompra_semanal",
+        "cliente_inativo"
+      ],
+      "enumColors": [
+        "yellow",
+        "blue",
+        "gray"
+      ],
+      "default": "recompra_semanal"
+    },
+    "message_sent": {
+      "type": "string"
+    },
+    "send_status": {
+      "type": "string",
+      "enum": [
+        "pendente",
+        "enviado",
+        "erro"
+      ],
+      "enumColors": [
+        "gray",
+        "green",
+        "red"
+      ],
+      "default": "pendente"
+    },
+    "sent_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "recovered_value": {
+      "type": "number",
+      "description": "Valor do pedido recuperado pelo disparo"
+    }
+  },
+  "required": [
+    "blast_type"
+  ],
+  "rls": {
+    "read": {
+      "$or": [
+        {
+          "user_condition": {
+            "role": "admin"
+          }
+        },
+        {
+          "user_condition": {
+            "role": "user"
+          }
+        }
+      ]
+    },
+    "create": {
+      "$or": [
+        {
+          "user_condition": {
+            "role": "admin"
+          }
+        },
+        {
+          "user_condition": {
+            "role": "user"
+          }
+        }
+      ]
+    },
+    "update": {
+      "$or": [
+        {
+          "user_condition": {
+            "role": "admin"
+          }
+        },
+        {
+          "user_condition": {
+            "role": "user"
+          }
+        }
+      ]
+    },
+    "delete": {
+      "user_condition": {
+        "role": "admin"
+      }
+    }
+  }
+}

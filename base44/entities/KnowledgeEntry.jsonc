@@ -1,0 +1,89 @@
+{
+  "name": "KnowledgeEntry",
+  "type": "object",
+  "properties": {
+    "question": {
+      "type": "string",
+      "description": "D\u00favida ou assunto que a IA deve saber responder"
+    },
+    "answer": {
+      "type": "string",
+      "description": "Resposta oficial usada pelo atendimento"
+    },
+    "category": {
+      "type": "string",
+      "enum": [
+        "entrega",
+        "pagamento",
+        "cardapio",
+        "horarios",
+        "geral"
+      ],
+      "enumColors": [
+        "blue",
+        "green",
+        "purple",
+        "yellow",
+        "gray"
+      ],
+      "default": "geral"
+    },
+    "active": {
+      "type": "boolean",
+      "default": true
+    }
+  },
+  "required": [
+    "question",
+    "answer"
+  ],
+  "rls": {
+    "read": {
+      "$or": [
+        {
+          "user_condition": {
+            "role": "admin"
+          }
+        },
+        {
+          "user_condition": {
+            "role": "user"
+          }
+        }
+      ]
+    },
+    "create": {
+      "$or": [
+        {
+          "user_condition": {
+            "role": "admin"
+          }
+        },
+        {
+          "user_condition": {
+            "role": "user"
+          }
+        }
+      ]
+    },
+    "update": {
+      "$or": [
+        {
+          "user_condition": {
+            "role": "admin"
+          }
+        },
+        {
+          "user_condition": {
+            "role": "user"
+          }
+        }
+      ]
+    },
+    "delete": {
+      "user_condition": {
+        "role": "admin"
+      }
+    }
+  }
+}

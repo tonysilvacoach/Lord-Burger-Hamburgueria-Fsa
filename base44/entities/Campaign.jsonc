@@ -1,0 +1,214 @@
+{
+  "name": "Campaign",
+  "type": "object",
+  "properties": {
+    "restaurant_id": {
+      "type": "string",
+      "description": "Loja (StoreConfig) dona da campanha"
+    },
+    "product_id": {
+      "type": "string",
+      "description": "Produto destacado no an\u00fancio"
+    },
+    "name": {
+      "type": "string"
+    },
+    "kind": {
+      "type": "string",
+      "enum": [
+        "disparo",
+        "trafego",
+        "social"
+      ],
+      "enumColors": [
+        "purple",
+        "blue",
+        "pink"
+      ],
+      "description": "Tipo da campanha"
+    },
+    "status": {
+      "type": "string",
+      "enum": [
+        "rascunho",
+        "ativo",
+        "pausado",
+        "concluido"
+      ],
+      "enumColors": [
+        "gray",
+        "green",
+        "yellow",
+        "blue"
+      ],
+      "default": "rascunho"
+    },
+    "audience": {
+      "type": "string",
+      "enum": [
+        "todos",
+        "novos",
+        "recorrentes",
+        "inativos"
+      ],
+      "enumColors": [
+        "gray",
+        "blue",
+        "green",
+        "yellow"
+      ],
+      "description": "P\u00fablico-alvo de disparos"
+    },
+    "message": {
+      "type": "string"
+    },
+    "budget": {
+      "type": "number",
+      "description": "Investimento di\u00e1rio (tr\u00e1fego pago)"
+    },
+    "discount": {
+      "type": "number",
+      "description": "Desconto oferecido na campanha (%)"
+    },
+    "scheduled_date": {
+      "type": "string",
+      "format": "date"
+    },
+    "platform": {
+      "type": "string",
+      "enum": [
+        "meta",
+        "google"
+      ],
+      "enumColors": [
+        "blue",
+        "yellow"
+      ],
+      "default": "meta",
+      "description": "Onde o an\u00fancio roda"
+    },
+    "headline": {
+      "type": "string",
+      "description": "T\u00edtulo do an\u00fancio"
+    },
+    "primary_text": {
+      "type": "string",
+      "description": "Texto principal / legenda do an\u00fancio"
+    },
+    "cta": {
+      "type": "string",
+      "description": "Chamada para a\u00e7\u00e3o"
+    },
+    "media_url": {
+      "type": "string",
+      "description": "Foto ou v\u00eddeo do an\u00fancio"
+    },
+    "destination": {
+      "type": "string",
+      "enum": [
+        "cardapio",
+        "whatsapp"
+      ],
+      "enumColors": [
+        "yellow",
+        "green"
+      ],
+      "default": "cardapio",
+      "description": "Destino do clique"
+    },
+    "utm_source": {
+      "type": "string"
+    },
+    "utm_medium": {
+      "type": "string"
+    },
+    "utm_campaign": {
+      "type": "string",
+      "description": "Identificador usado para atribuir pedidos ao an\u00fancio"
+    },
+    "geo_radius": {
+      "type": "number",
+      "description": "Raio de entrega do an\u00fancio (km)"
+    },
+    "geo_city": {
+      "type": "string"
+    },
+    "product_name": {
+      "type": "string",
+      "description": "Produto destacado no an\u00fancio"
+    },
+    "clicks": {
+      "type": "number",
+      "default": 0,
+      "description": "Cliques registrados no an\u00fancio"
+    },
+    "conversions": {
+      "type": "number",
+      "default": 0,
+      "description": "Pedidos atribu\u00eddos ao an\u00fancio"
+    },
+    "revenue": {
+      "type": "number",
+      "default": 0,
+      "description": "Valor gerado pelos pedidos atribu\u00eddos"
+    },
+    "roas": {
+      "type": "number",
+      "default": 0,
+      "description": "Retorno sobre o investimento (valor gerado \u00f7 investimento)"
+    }
+  },
+  "required": [
+    "name",
+    "kind"
+  ],
+  "rls": {
+    "read": {
+      "$or": [
+        {
+          "user_condition": {
+            "role": "admin"
+          }
+        },
+        {
+          "user_condition": {
+            "role": "user"
+          }
+        }
+      ]
+    },
+    "create": {
+      "$or": [
+        {
+          "user_condition": {
+            "role": "admin"
+          }
+        },
+        {
+          "user_condition": {
+            "role": "user"
+          }
+        }
+      ]
+    },
+    "update": {
+      "$or": [
+        {
+          "user_condition": {
+            "role": "admin"
+          }
+        },
+        {
+          "user_condition": {
+            "role": "user"
+          }
+        }
+      ]
+    },
+    "delete": {
+      "user_condition": {
+        "role": "admin"
+      }
+    }
+  }
+}

@@ -1,0 +1,569 @@
+{
+  "name": "StoreConfig",
+  "type": "object",
+  "properties": {
+    "store_name": {
+      "type": "string"
+    },
+    "tagline": {
+      "type": "string"
+    },
+    "whatsapp": {
+      "type": "string"
+    },
+    "address": {
+      "type": "string",
+      "description": "Endere\u00e7o completo exibido no card\u00e1pio"
+    },
+    "city": {
+      "type": "string"
+    },
+    "state": {
+      "type": "string",
+      "description": "Estado (UF)"
+    },
+    "address_zip": {
+      "type": "string",
+      "description": "CEP"
+    },
+    "address_street": {
+      "type": "string",
+      "description": "Rua / logradouro"
+    },
+    "address_number": {
+      "type": "string"
+    },
+    "address_complement": {
+      "type": "string"
+    },
+    "address_district": {
+      "type": "string",
+      "description": "Bairro"
+    },
+    "address_reference": {
+      "type": "string",
+      "description": "Ponto de refer\u00eancia"
+    },
+    "lat": {
+      "type": "number",
+      "description": "Latitude da loja"
+    },
+    "lng": {
+      "type": "number",
+      "description": "Longitude da loja"
+    },
+    "service_radius": {
+      "type": "number",
+      "description": "Raio de atendimento em km"
+    },
+    "company_legal_name": {
+      "type": "string",
+      "description": "Raz\u00e3o social"
+    },
+    "company_trade_name": {
+      "type": "string",
+      "description": "Nome fantasia"
+    },
+    "company_doc": {
+      "type": "string",
+      "description": "CNPJ ou CPF"
+    },
+    "company_ie": {
+      "type": "string",
+      "description": "Inscri\u00e7\u00e3o estadual"
+    },
+    "company_phone": {
+      "type": "string"
+    },
+    "company_email": {
+      "type": "string"
+    },
+    "company_responsible": {
+      "type": "string",
+      "description": "Respons\u00e1vel pela empresa"
+    },
+    "banner_url": {
+      "type": "string",
+      "description": "Banner largo (3:1) exibido no topo do card\u00e1pio"
+    },
+    "logo_url": {
+      "type": "string",
+      "description": "Logo quadrado (1:1) da marca"
+    },
+    "brand_name": {
+      "type": "string",
+      "description": "Nome da marca"
+    },
+    "brand_phrase": {
+      "type": "string",
+      "description": "Como os clientes falam da marca"
+    },
+    "unit_name": {
+      "type": "string",
+      "description": "Nome da unidade"
+    },
+    "menu_slug": {
+      "type": "string",
+      "description": "Link curto do card\u00e1pio"
+    },
+    "open_now": {
+      "type": "boolean",
+      "default": true
+    },
+    "accept_orders": {
+      "type": "boolean",
+      "default": true
+    },
+    "min_order": {
+      "type": "number"
+    },
+    "free_delivery_above": {
+      "type": "number"
+    },
+    "avg_prep_time": {
+      "type": "number"
+    },
+    "open_from": {
+      "type": "string",
+      "description": "Hor\u00e1rio de abertura (HH:MM)"
+    },
+    "open_to": {
+      "type": "string",
+      "description": "Hor\u00e1rio de fechamento (HH:MM)"
+    },
+    "open_days": {
+      "type": "array",
+      "description": "Dias da semana em que a loja atende",
+      "items": {
+        "type": "string"
+      }
+    },
+    "payment_pix": {
+      "type": "boolean",
+      "default": true
+    },
+    "payment_card": {
+      "type": "boolean",
+      "default": true
+    },
+    "payment_cash": {
+      "type": "boolean",
+      "default": true
+    },
+    "online_payment": {
+      "type": "boolean",
+      "default": false
+    },
+    "pix_key": {
+      "type": "string"
+    },
+    "card_fee": {
+      "type": "number",
+      "default": 0
+    },
+    "order_delivery": {
+      "type": "boolean",
+      "default": true
+    },
+    "order_pickup": {
+      "type": "boolean",
+      "default": true
+    },
+    "order_counter": {
+      "type": "boolean",
+      "default": true
+    },
+    "ai_name": {
+      "type": "string"
+    },
+    "ai_tone": {
+      "type": "string"
+    },
+    "ai_instructions": {
+      "type": "string"
+    },
+    "ai_auto_accept": {
+      "type": "boolean",
+      "default": true
+    },
+    "ai_enabled": {
+      "type": "boolean",
+      "default": true,
+      "description": "Responder os clientes automaticamente"
+    },
+    "ai_hours": {
+      "type": "string",
+      "description": "Hor\u00e1rio em que a atendente responde"
+    },
+    "ai_test_mode": {
+      "type": "boolean",
+      "default": false
+    },
+    "ai_audio": {
+      "type": "boolean",
+      "default": true,
+      "description": "Responder em \u00e1udio"
+    },
+    "ai_voice": {
+      "type": "string",
+      "description": "URL do \u00e1udio da voz criada"
+    },
+    "ai_voice_speed": {
+      "type": "string",
+      "description": "Velocidade da voz (normal, rapida, lenta)"
+    },
+    "ai_style": {
+      "type": "string",
+      "description": "Estilo de resposta"
+    },
+    "ai_emoji": {
+      "type": "string",
+      "description": "Uso de emojis nas mensagens"
+    },
+    "ai_advanced": {
+      "type": "boolean",
+      "default": true,
+      "description": "Usar personalidade avan\u00e7ada"
+    },
+    "ai_persona": {
+      "type": "string",
+      "description": "Como a atendente deve falar"
+    },
+    "ai_avoid": {
+      "type": "string",
+      "description": "O que a atendente deve evitar"
+    },
+    "ai_take_orders": {
+      "type": "boolean",
+      "default": true,
+      "description": "Anotar o pedido pela conversa"
+    },
+    "ai_whatsapp_number": {
+      "type": "string",
+      "description": "N\u00famero do WhatsApp da loja usado pela atendente"
+    },
+    "ai_whatsapp_connected": {
+      "type": "boolean",
+      "default": false
+    },
+    "welcome_message": {
+      "type": "string"
+    },
+    "cart_recovery": {
+      "type": "boolean",
+      "default": true
+    },
+    "cart_recovery_minutes": {
+      "type": "number",
+      "default": 20
+    },
+    "cart_recovery_discount": {
+      "type": "number",
+      "default": 10
+    },
+    "inactive_blast": {
+      "type": "boolean",
+      "default": false
+    },
+    "inactive_days": {
+      "type": "number",
+      "default": 30
+    },
+    "cashback_percent": {
+      "type": "number",
+      "default": 3
+    },
+    "loyalty_enabled": {
+      "type": "boolean",
+      "default": true
+    },
+    "referral_bonus": {
+      "type": "number",
+      "default": 420
+    },
+    "notify_new_order": {
+      "type": "boolean",
+      "default": true
+    },
+    "notify_status": {
+      "type": "boolean",
+      "default": true
+    },
+    "notify_daily": {
+      "type": "boolean",
+      "default": false
+    },
+    "notify_phone": {
+      "type": "string"
+    },
+    "kds_sound": {
+      "type": "boolean",
+      "default": true
+    },
+    "kds_warn_minutes": {
+      "type": "number",
+      "default": 15
+    },
+    "kds_auto_advance": {
+      "type": "boolean",
+      "default": false
+    },
+    "kds_show_notes": {
+      "type": "boolean",
+      "default": true
+    },
+    "printer_name": {
+      "type": "string"
+    },
+    "print_width": {
+      "type": "string",
+      "enum": [
+        "58",
+        "80"
+      ],
+      "enumColors": [
+        "blue",
+        "purple"
+      ],
+      "default": "80"
+    },
+    "auto_print": {
+      "type": "boolean",
+      "default": true
+    },
+    "print_coupon": {
+      "type": "boolean",
+      "default": true
+    },
+    "nfe_enabled": {
+      "type": "boolean",
+      "default": false
+    },
+    "nfe_cnpj": {
+      "type": "string"
+    },
+    "nfe_ie": {
+      "type": "string"
+    },
+    "nfe_regime": {
+      "type": "string",
+      "enum": [
+        "mei",
+        "simples",
+        "presumido",
+        "real"
+      ],
+      "enumColors": [
+        "gray",
+        "blue",
+        "purple",
+        "pink"
+      ],
+      "default": "simples"
+    },
+    "nfe_series": {
+      "type": "string"
+    },
+    "nfe_auto": {
+      "type": "boolean",
+      "default": false
+    },
+    "courier_auto_assign": {
+      "type": "boolean",
+      "default": true
+    },
+    "courier_default_fee": {
+      "type": "number",
+      "default": 6
+    },
+    "courier_max_distance": {
+      "type": "number",
+      "default": 8
+    },
+    "courier_payment_mode": {
+      "type": "string",
+      "enum": [
+        "por_entrega",
+        "diaria",
+        "semanal"
+      ],
+      "enumColors": [
+        "green",
+        "blue",
+        "purple"
+      ],
+      "default": "por_entrega"
+    },
+    "finance_close_day": {
+      "type": "number",
+      "default": 1
+    },
+    "finance_fee_percent": {
+      "type": "number",
+      "default": 2.99
+    },
+    "finance_include_delivery": {
+      "type": "boolean",
+      "default": true
+    },
+    "agent_anderson_enabled": {
+      "type": "boolean",
+      "default": true,
+      "description": "Agente de tr\u00e1fego pago ativo"
+    },
+    "agent_kleber_enabled": {
+      "type": "boolean",
+      "default": true,
+      "description": "Agente de social media ativo"
+    },
+    "agent_marta_enabled": {
+      "type": "boolean",
+      "default": true,
+      "description": "Agente de disparos e fideliza\u00e7\u00e3o ativo"
+    },
+    "click_destination": {
+      "type": "string",
+      "enum": [
+        "cardapio",
+        "whatsapp"
+      ],
+      "enumColors": [
+        "yellow",
+        "green"
+      ],
+      "default": "cardapio",
+      "description": "Destino dos cliques dos an\u00fancios"
+    },
+    "geo_radius": {
+      "type": "number",
+      "default": 5,
+      "description": "Raio de entrega usado nos an\u00fancios (km)"
+    },
+    "weekly_ads_budget": {
+      "type": "number",
+      "default": 0,
+      "description": "Verba semanal de an\u00fancios (R$)"
+    },
+    "ads_auto_weekly": {
+      "type": "boolean",
+      "default": true,
+      "description": "Gerar 3 varia\u00e7\u00f5es de an\u00fancio toda semana"
+    },
+    "ads_last_generated_at": {
+      "type": "string",
+      "description": "\u00daltima gera\u00e7\u00e3o autom\u00e1tica de varia\u00e7\u00f5es de an\u00fancio"
+    },
+    "auto_reinvest": {
+      "type": "boolean",
+      "default": true,
+      "description": "Reinvestir automaticamente na verba"
+    },
+    "reinvest_day": {
+      "type": "string",
+      "default": "quarta"
+    },
+    "extra_boost": {
+      "type": "number",
+      "default": 0,
+      "description": "Impulsionamento extra em dias de pico (R$)"
+    },
+    "social_auto_weekly": {
+      "type": "boolean",
+      "default": true,
+      "description": "Kleber monta a semana de posts automaticamente"
+    },
+    "meta_business_id": {
+      "type": "string"
+    },
+    "meta_page_id": {
+      "type": "string"
+    },
+    "meta_instagram_id": {
+      "type": "string"
+    },
+    "instagram_business_id": {
+      "type": "string",
+      "description": "ID da conta comercial do Instagram"
+    },
+    "meta_ad_account_id": {
+      "type": "string"
+    },
+    "meta_pixel_id": {
+      "type": "string"
+    },
+    "meta_access_token": {
+      "type": "string",
+      "description": "Token de acesso da API da Meta"
+    },
+    "meta_capi_token": {
+      "type": "string"
+    },
+    "gtm_id": {
+      "type": "string"
+    },
+    "ga4_id": {
+      "type": "string"
+    },
+    "google_business_id": {
+      "type": "string"
+    },
+    "google_business_location_id": {
+      "type": "string",
+      "description": "ID da localiza\u00e7\u00e3o no Google Meu Neg\u00f3cio"
+    },
+    "google_business_connected": {
+      "type": "boolean",
+      "default": false
+    }
+  },
+  "required": [],
+  "rls": {
+    "read": {
+      "$or": [
+        {
+          "user_condition": {
+            "role": "admin"
+          }
+        },
+        {
+          "user_condition": {
+            "role": "user"
+          }
+        }
+      ]
+    },
+    "create": {
+      "$or": [
+        {
+          "user_condition": {
+            "role": "admin"
+          }
+        },
+        {
+          "user_condition": {
+            "role": "user"
+          }
+        }
+      ]
+    },
+    "update": {
+      "$or": [
+        {
+          "user_condition": {
+            "role": "admin"
+          }
+        },
+        {
+          "user_condition": {
+            "role": "user"
+          }
+        }
+      ]
+    },
+    "delete": {
+      "user_condition": {
+        "role": "admin"
+      }
+    }
+  }
+}

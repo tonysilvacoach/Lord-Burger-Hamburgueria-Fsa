@@ -1,0 +1,118 @@
+{
+  "name": "SocialPost",
+  "type": "object",
+  "properties": {
+    "restaurant_id": {
+      "type": "string",
+      "description": "Loja (StoreConfig) dona da publica\u00e7\u00e3o"
+    },
+    "product_id": {
+      "type": "string",
+      "description": "Produto destacado na publica\u00e7\u00e3o"
+    },
+    "platform": {
+      "type": "string",
+      "enum": [
+        "instagram_feed",
+        "instagram_stories",
+        "facebook_feed",
+        "google_business"
+      ],
+      "enumColors": [
+        "pink",
+        "purple",
+        "blue",
+        "yellow"
+      ],
+      "description": "Onde a publica\u00e7\u00e3o vai ao ar"
+    },
+    "caption": {
+      "type": "string"
+    },
+    "hashtags": {
+      "type": "string"
+    },
+    "image_url": {
+      "type": "string"
+    },
+    "product_name": {
+      "type": "string"
+    },
+    "status": {
+      "type": "string",
+      "enum": [
+        "pendente",
+        "aprovado",
+        "publicado",
+        "rejeitado"
+      ],
+      "enumColors": [
+        "yellow",
+        "green",
+        "blue",
+        "red"
+      ],
+      "default": "pendente"
+    },
+    "scheduled_at": {
+      "type": "string",
+      "description": "Data e hora programada da publica\u00e7\u00e3o"
+    },
+    "agent": {
+      "type": "string",
+      "default": "Kleber"
+    }
+  },
+  "required": [
+    "platform"
+  ],
+  "rls": {
+    "read": {
+      "$or": [
+        {
+          "user_condition": {
+            "role": "admin"
+          }
+        },
+        {
+          "user_condition": {
+            "role": "user"
+          }
+        }
+      ]
+    },
+    "create": {
+      "$or": [
+        {
+          "user_condition": {
+            "role": "admin"
+          }
+        },
+        {
+          "user_condition": {
+            "role": "user"
+          }
+        }
+      ]
+    },
+    "update": {
+      "$or": [
+        {
+          "user_condition": {
+            "role": "admin"
+          }
+        },
+        {
+          "user_condition": {
+            "role": "user"
+          }
+        }
+      ]
+    },
+    "delete": {
+      "user_condition": {
+        "role": "admin"
+      }
+    }
+  }
+}

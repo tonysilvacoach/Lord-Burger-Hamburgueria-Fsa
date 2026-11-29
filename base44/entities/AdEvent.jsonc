@@ -1,0 +1,100 @@
+{
+  "name": "AdEvent",
+  "type": "object",
+  "properties": {
+    "type": {
+      "type": "string",
+      "enum": [
+        "view_content",
+        "add_to_cart",
+        "initiate_checkout",
+        "purchase"
+      ],
+      "enumColors": [
+        "blue",
+        "yellow",
+        "purple",
+        "green"
+      ],
+      "description": "Evento do funil disparado pelo card\u00e1pio digital"
+    },
+    "campaign": {
+      "type": "string",
+      "description": "utm_campaign do an\u00fancio que originou o evento"
+    },
+    "utm_source": {
+      "type": "string"
+    },
+    "utm_medium": {
+      "type": "string"
+    },
+    "utm_campaign": {
+      "type": "string"
+    },
+    "session_id": {
+      "type": "string",
+      "description": "Identificador da visita para calcular alcance"
+    },
+    "value": {
+      "type": "number",
+      "description": "Valor do pedido nos eventos de compra"
+    },
+    "platform": {
+      "type": "string",
+      "enum": [
+        "meta",
+        "google",
+        "organico"
+      ],
+      "enumColors": [
+        "blue",
+        "yellow",
+        "gray"
+      ],
+      "default": "organico"
+    }
+  },
+  "required": [
+    "type"
+  ],
+  "rls": {
+    "read": {
+      "$or": [
+        {
+          "user_condition": {
+            "role": "admin"
+          }
+        },
+        {
+          "user_condition": {
+            "role": "user"
+          }
+        }
+      ]
+    },
+    "create": {
+      "$or": [
+        {
+          "user_condition": {
+            "role": "admin"
+          }
+        },
+        {
+          "user_condition": {
+            "role": "user"
+          }
+        }
+      ]
+    },
+    "update": {
+      "user_condition": {
+        "role": "admin"
+      }
+    },
+    "delete": {
+      "user_condition": {
+        "role": "admin"
+      }
+    }
+  }
+}

@@ -1,0 +1,46 @@
+{
+  "trigger": {
+    "condition": null,
+    "config": {
+      "trigger_type": "scheduled",
+      "events": [],
+      "schedule_mode": "recurring",
+      "cron_expression": "0 8 * * *",
+      "one_time_date": null,
+      "timezone": "America/Sao_Paulo",
+      "interval_value": null,
+      "interval_unit": null,
+      "interval_anchor": null,
+      "ends_type": "never",
+      "ends_on_date": null,
+      "ends_after_count": null
+    }
+  },
+  "description": "Todo dia \u00e0s 8h identifica carrinhos abandonados, clientes recorrentes e inativos e alimenta as automa\u00e7\u00f5es da Marta",
+  "definition": {
+    "document": {
+      "dsl": "1.0.0",
+      "name": "rotina_crm_marta",
+      "version": "1.0",
+      "namespace": "base44"
+    },
+    "do": [
+      {
+        "rodar_rotina": {
+          "call": "invoke_server_route",
+          "with": {
+            "path": "/api/crm/rotina",
+            "method": "POST",
+            "body": {}
+          },
+          "then": "end",
+          "x-base44": {
+            "title": "Rodar rotina de CRM",
+            "description": "Carrinho abandonado, recompra e inativos"
+          }
+        }
+      }
+    ]
+  },
+  "name": "Rotina CRM Marta"
+}

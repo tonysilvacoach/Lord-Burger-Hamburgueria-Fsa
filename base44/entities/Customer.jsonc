@@ -1,0 +1,101 @@
+{
+  "name": "Customer",
+  "type": "object",
+  "properties": {
+    "restaurant_id": {
+      "type": "string",
+      "description": "Loja (StoreConfig) \u00e0 qual o cliente pertence"
+    },
+    "name": {
+      "type": "string"
+    },
+    "phone": {
+      "type": "string",
+      "description": "Telefone normalizado, usado para reconhecer o cliente em novos pedidos"
+    },
+    "total_orders": {
+      "type": "number",
+      "default": 0
+    },
+    "total_spent": {
+      "type": "number",
+      "default": 0,
+      "description": "Soma de todos os pedidos do cliente"
+    },
+    "avg_ticket": {
+      "type": "number",
+      "default": 0,
+      "description": "Ticket m\u00e9dio do cliente"
+    },
+    "last_order_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "favorite_weekday": {
+      "type": "string",
+      "description": "Dia da semana em que mais pede"
+    },
+    "favorite_product_id": {
+      "type": "string"
+    },
+    "favorite_product_name": {
+      "type": "string"
+    },
+    "notes": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "name",
+    "phone"
+  ],
+  "rls": {
+    "read": {
+      "$or": [
+        {
+          "user_condition": {
+            "role": "admin"
+          }
+        },
+        {
+          "user_condition": {
+            "role": "user"
+          }
+        }
+      ]
+    },
+    "create": {
+      "$or": [
+        {
+          "user_condition": {
+            "role": "admin"
+          }
+        },
+        {
+          "user_condition": {
+            "role": "user"
+          }
+        }
+      ]
+    },
+    "update": {
+      "$or": [
+        {
+          "user_condition": {
+            "role": "admin"
+          }
+        },
+        {
+          "user_condition": {
+            "role": "user"
+          }
+        }
+      ]
+    },
+    "delete": {
+      "user_condition": {
+        "role": "admin"
+      }
+    }
+  }
+}

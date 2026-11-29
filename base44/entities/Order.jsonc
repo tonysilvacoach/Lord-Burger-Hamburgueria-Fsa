@@ -1,0 +1,239 @@
+{
+  "name": "Order",
+  "type": "object",
+  "properties": {
+    "number": {
+      "type": "number",
+      "description": "N\u00famero vis\u00edvel do pedido (ex.: 1042)"
+    },
+    "restaurant_id": {
+      "type": "string",
+      "description": "Loja (StoreConfig) que recebeu o pedido"
+    },
+    "customer_id": {
+      "type": "string",
+      "description": "Cliente (Customer) que fez o pedido"
+    },
+    "channel": {
+      "type": "string",
+      "enum": [
+        "whatsapp_ia",
+        "link_direto",
+        "balcao"
+      ],
+      "enumColors": [
+        "purple",
+        "blue",
+        "gray"
+      ],
+      "description": "Origem do pedido"
+    },
+    "traffic_source": {
+      "type": "string",
+      "enum": [
+        "organico",
+        "meta_ads",
+        "google_meu_negocio",
+        "whatsapp_vick"
+      ],
+      "enumColors": [
+        "gray",
+        "blue",
+        "yellow",
+        "green"
+      ],
+      "default": "organico",
+      "description": "Origem do tr\u00e1fego que gerou o pedido"
+    },
+    "status": {
+      "type": "string",
+      "enum": [
+        "novos",
+        "em_preparo",
+        "pronto",
+        "saiu_entrega",
+        "concluido"
+      ],
+      "enumColors": [
+        "yellow",
+        "blue",
+        "pink",
+        "purple",
+        "green"
+      ],
+      "description": "Etapa do pedido no kanban"
+    },
+    "customer_name": {
+      "type": "string"
+    },
+    "phone": {
+      "type": "string"
+    },
+    "placed_at": {
+      "type": "string",
+      "format": "date-time",
+      "description": "Momento em que o pedido entrou"
+    },
+    "items": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "qty": {
+            "type": "number"
+          },
+          "unit_price": {
+            "type": "number"
+          },
+          "addons": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string"
+                },
+                "price": {
+                  "type": "number"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "delivery_fee": {
+      "type": "number"
+    },
+    "total": {
+      "type": "number"
+    },
+    "payment_method": {
+      "type": "string",
+      "enum": [
+        "pix",
+        "cartao",
+        "dinheiro"
+      ],
+      "enumColors": [
+        "green",
+        "blue",
+        "yellow"
+      ]
+    },
+    "payment_status": {
+      "type": "string",
+      "enum": [
+        "pago",
+        "na_entrega"
+      ],
+      "enumColors": [
+        "green",
+        "gray"
+      ]
+    },
+    "change_for": {
+      "type": "number",
+      "description": "Troco para quanto (pagamento em dinheiro)"
+    },
+    "address": {
+      "type": "object",
+      "properties": {
+        "street": {
+          "type": "string"
+        },
+        "number": {
+          "type": "string"
+        },
+        "complement": {
+          "type": "string"
+        },
+        "district": {
+          "type": "string"
+        },
+        "city": {
+          "type": "string"
+        },
+        "zip": {
+          "type": "string"
+        }
+      }
+    },
+    "courier_name": {
+      "type": "string",
+      "description": "Entregador respons\u00e1vel pela entrega"
+    },
+    "note": {
+      "type": "string"
+    },
+    "utm_source": {
+      "type": "string",
+      "description": "Origem do tr\u00e1fego que gerou o pedido"
+    },
+    "utm_medium": {
+      "type": "string"
+    },
+    "utm_campaign": {
+      "type": "string",
+      "description": "Campanha/an\u00fancio atribu\u00eddo ao pedido"
+    }
+  },
+  "required": [
+    "number",
+    "customer_name",
+    "status",
+    "channel"
+  ],
+  "rls": {
+    "read": {
+      "$or": [
+        {
+          "user_condition": {
+            "role": "admin"
+          }
+        },
+        {
+          "user_condition": {
+            "role": "user"
+          }
+        }
+      ]
+    },
+    "create": {
+      "$or": [
+        {
+          "user_condition": {
+            "role": "admin"
+          }
+        },
+        {
+          "user_condition": {
+            "role": "user"
+          }
+        }
+      ]
+    },
+    "update": {
+      "$or": [
+        {
+          "user_condition": {
+            "role": "admin"
+          }
+        },
+        {
+          "user_condition": {
+            "role": "user"
+          }
+        }
+      ]
+    },
+    "delete": {
+      "user_condition": {
+        "role": "admin"
+      }
+    }
+  }
+}

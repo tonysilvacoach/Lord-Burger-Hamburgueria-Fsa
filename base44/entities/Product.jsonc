@@ -1,0 +1,206 @@
+{
+  "name": "Product",
+  "type": "object",
+  "properties": {
+    "restaurant_id": {
+      "type": "string",
+      "description": "Loja (StoreConfig) dona do produto"
+    },
+    "name": {
+      "type": "string"
+    },
+    "description": {
+      "type": "string"
+    },
+    "price": {
+      "type": "number"
+    },
+    "promo_price": {
+      "type": "number",
+      "description": "Pre\u00e7o promocional exibido ao cliente"
+    },
+    "pdv_code": {
+      "type": "string",
+      "description": "C\u00f3digo do produto no PDV"
+    },
+    "category": {
+      "type": "string"
+    },
+    "image_url": {
+      "type": "string"
+    },
+    "available": {
+      "type": "boolean",
+      "default": true
+    },
+    "featured": {
+      "type": "boolean",
+      "default": false
+    },
+    "badge": {
+      "type": "string",
+      "enum": [
+        "recomendado",
+        "novidade"
+      ],
+      "enumColors": [
+        "yellow",
+        "purple"
+      ],
+      "description": "Selo exibido no card\u00e1pio"
+    },
+    "status": {
+      "type": "string",
+      "enum": [
+        "ativo",
+        "pausado",
+        "esgotado"
+      ],
+      "enumColors": [
+        "green",
+        "gray",
+        "red"
+      ],
+      "default": "ativo",
+      "description": "Disponibilidade r\u00e1pida do item"
+    },
+    "total_sales": {
+      "type": "number",
+      "default": 0,
+      "description": "Unidades vendidas desde o cadastro"
+    },
+    "fractionable": {
+      "type": "boolean",
+      "default": false,
+      "description": "Produto fracionado (pizza meio a meio)"
+    },
+    "fraction_rule": {
+      "type": "string",
+      "enum": [
+        "maior_valor",
+        "media"
+      ],
+      "enumColors": [
+        "blue",
+        "purple"
+      ],
+      "default": "maior_valor",
+      "description": "Regra de cobran\u00e7a do item fracionado"
+    },
+    "option_groups": {
+      "type": "array",
+      "description": "Grupos de complementos e adicionais",
+      "items": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "unica",
+              "multipla",
+              "somavel"
+            ]
+          },
+          "min": {
+            "type": "number"
+          },
+          "max": {
+            "type": "number"
+          },
+          "required": {
+            "type": "boolean",
+            "default": false
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string"
+                },
+                "price": {
+                  "type": "number"
+                },
+                "active": {
+                  "type": "boolean",
+                  "default": true
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "days": {
+      "type": "array",
+      "description": "Dias da semana em que o produto aparece",
+      "items": {
+        "type": "string"
+      }
+    },
+    "available_from": {
+      "type": "string"
+    },
+    "available_to": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "name",
+    "price",
+    "category"
+  ],
+  "rls": {
+    "read": {
+      "$or": [
+        {
+          "user_condition": {
+            "role": "admin"
+          }
+        },
+        {
+          "user_condition": {
+            "role": "user"
+          }
+        }
+      ]
+    },
+    "create": {
+      "$or": [
+        {
+          "user_condition": {
+            "role": "admin"
+          }
+        },
+        {
+          "user_condition": {
+            "role": "user"
+          }
+        }
+      ]
+    },
+    "update": {
+      "$or": [
+        {
+          "user_condition": {
+            "role": "admin"
+          }
+        },
+        {
+          "user_condition": {
+            "role": "user"
+          }
+        }
+      ]
+    },
+    "delete": {
+      "user_condition": {
+        "role": "admin"
+      }
+    }
+  }
+}
