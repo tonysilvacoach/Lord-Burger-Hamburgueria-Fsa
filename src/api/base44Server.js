@@ -1,44 +1,91 @@
 import { supabaseServer } from "@/api/supabaseServer";
 import { TABLE_BY_ENTITY } from "@/api/entityApi";
 
-const callAiCore = async (action, params = {}) => {
-  const baseUrl = String(supabaseServer.supabaseUrl || "").replace(/\/$/, "");
-  const anonKey =
-    import.meta.env.VITE_SUPABASE_ANON_KEY ||
-    import.meta.env.SUPABASE_ANON_KEY ||
-    supabaseServer.supabaseKey ||
-    "";
+const GEMINI_API = "https://googleapis.com";
 
-  const headers = { "Content-Type": "application/json" };
-  if (anonKey) {
-    headers.apikey = anonKey;
-    headers.Authorization = `Bearer ${anonKey}`;
+const getGeminiKey = () =>
+  import.meta.env.GEMINI_API_KEY ||
+  import.meta.env.VITE_GEMINI_API_KEY ||
+  (typeof process !== "undefined" ? process.env?.GEMINI_API_KEY : "") ||
+  "";
+
+const callGemini = async (action, params = {}) => {
+  const apiKey = getGeminiKey();
+  if (!apiKey) {
+    throw new Error("Configure a variável GEMINI_API_KEY na Cloudflare.");
   }
 
-  const endpoint = `${baseUrl}/functions/v1/ai-core`;
-  const res = await fetch(endpoint, {
-    method: "POST",
-    headers,
-    body: JSON.stringify({
-      action,
-      prompt: params.prompt || params.text || "",
-      response_json_schema: params.response_json_schema,
-      voice: params.voice,
-    }),
-  });
+  const prompt = params.prompt || params.text || "";
 
-  const rawText = await res.text();
-  let data;
-  try {
-    data = JSON.parse(rawText);
-  } catch {
-    throw new Error(`Resposta inválida de ${endpoint} (HTTP ${res.status}): ${rawText.slice(0, 120)}`);
+  if (action === "InvokeLLM") {
+    const body = {
+      contents: [{ parts: [{ text: prompt }] }],
+    };
+    if (params.response_json_schema) {
+      body.generationConfig = { responseMimeType: "application/json" };
+    }
+
+    const res = await fetch(
+      `${GEMINI_API}/v1beta/models/gemini-2.5-flash:generateContent?key=${apiKey}`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      },
+    );
+
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error?.message || "Erro na API Gemini");
+
+    const text = data.candidates?.at(0)?.content?.parts?.at(0)?.text || "";
+    return params.response_json_schema ? JSON.parse(text) : text;
   }
 
-  if (!res.ok || data?.error) {
-    throw new Error(data?.error || `Erro HTTP ${res.status}`);
+  if (action === "GenerateImage") {
+    const res = await fetch(
+      `${GEMINI_API}/v1beta/models/imagen-3.0-generate-002:predict?key=${apiKey}`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          instances: [{ prompt }],
+          parameters: { sampleCount: 1 },
+        }),
+      },
+    );
+
+    const data = await res.json();
+    const b64 = data.predictions?.at(0)?.bytesBase64Encoded;
+    return { url: b64 ? `data:image/png;base64,${b64}` : "" };
   }
-  return data;
+
+  if (action === "GenerateSpeech") {
+    const res = await fetch(
+      `${GEMINI_API}/v1beta/models/gemini-2.5-flash-preview-tts:generateContent?key=${apiKey}`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          contents: [{ parts: [{ text: `Fale de forma simpática em português: ${prompt}` }] }],
+          generationConfig: {
+            responseModalities: ["AUDIO"],
+            speechConfig: {
+              voiceConfig: { prebuiltVoiceConfig: { voiceName: "Aoede" } },
+            },
+          },
+        }),
+      },
+    );
+
+    const data = await res.json();
+    const inlineAudio = data.candidates?.at(0)?.content?.parts?.at(0)?.inlineData;
+    const url = inlineAudio?.data
+      ? `data:${inlineAudio.mimeType || "audio/wav"};base64,${inlineAudio.data}`
+      : "";
+    return { url };
+  }
+
+  return "";
 };
 
 const serverEntities = Object.fromEntries(
@@ -133,18 +180,15 @@ const integrations = {
   Core: {
     InvokeLLM: async (params) => {
       const payload = typeof params === "string" ? { prompt: params } : params;
-      const res = await callAiCore("InvokeLLM", payload);
-      return res?.result ?? "";
+      return await callGemini("InvokeLLM", payload);
     },
     GenerateImage: async (params) => {
       const payload = typeof params === "string" ? { prompt: params } : params;
-      const res = await callAiCore("GenerateImage", payload);
-      return { url: res?.url || "" };
+      return await callGemini("GenerateImage", payload);
     },
     GenerateSpeech: async (params) => {
       const payload = typeof params === "string" ? { prompt: params } : params;
-      const res = await callAiCore("GenerateSpeech", payload);
-      return { url: res?.url || "" };
+      return await callGemini("GenerateSpeech", payload);
     },
   },
 };
