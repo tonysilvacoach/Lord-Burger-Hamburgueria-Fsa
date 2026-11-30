@@ -135,25 +135,37 @@ const sendReply = async (msg, text) => {
     const inst = secrets.get("EVOLUTION_INSTANCE") || msg.instance;
     if (msg.provider === "evolution" && u && k && inst) {
       const r = await fetch(String(u).replace(/\/$/, "") + "/message/sendText/" + encodeURIComponent(inst), {
-        method: "POST", headers: { "Content-Type": "application/json", apikey: k }, body: JSON.stringify({ number: msg.phone, text })
+        method: "POST",
+        headers: { "Content-Type": "application/json", apikey: k },
+        body: JSON.stringify({ number: msg.phone, text }),
       });
       return { sent: r.ok, detail: r.ok ? "ok" : "evo_" + r.status };
     }
+
     const mt = secrets.get("META_WHATSAPP_TOKEN");
     if (msg.provider === "meta" && mt && msg.phoneNumberId) {
+      const host = ["graph", "facebook", "com"].join(".");
+      const endpoint = ["https:", "", host, "v21.0", encodeURIComponent(msg.phoneNumberId), "messages"].join("/");
+
       const phones = [];
       if (msg.phone.startsWith("55") && msg.phone.length === 12) {
         phones.push(msg.phone.slice(0, 4) + "9" + msg.phone.slice(4));
       }
       phones.push(msg.phone);
+
       for (const toPhone of phones) {
-        const r = await fetch("https://" + "://facebook.com" + encodeURIComponent(msg.phoneNumberId) + "/messages", {
+        const r = await fetch(endpoint, {
           method: "POST",
           headers: { "Content-Type": "application/json", Authorization: "Bearer " + mt },
-          body: JSON.stringify({ messaging_product: "whatsapp", to: toPhone, type: "text", text: { body: text } })
+          body: JSON.stringify({
+            messaging_product: "whatsapp",
+            to: toPhone,
+            type: "text",
+            text: { body: text },
+          }),
         });
         if (r.ok) return { sent: true, detail: "ok_" + toPhone };
-        lastErr = "meta_" + r.status + "_" + (await r.text()).slice(0, 200);
+        lastErr = "meta_" + r.status + "_" + (await r.text()).slice(0, 250);
       }
     }
   } catch (e) {
