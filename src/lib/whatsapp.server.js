@@ -1,11 +1,15 @@
+export const gatewayModel = () => {
+  throw new Error("AI gateway not configured.");
+};
+
 const secrets = {
   get: (name) => {
     if (typeof import.meta !== "undefined" && import.meta.env) {
-      const val = import.meta.env[`VITE_${name}`] || import.meta.env[name];
-      if (val) return val;
+      const v = import.meta.env["VITE_" + name] || import.meta.env[name];
+      if (v) return v;
     }
     if (typeof process !== "undefined" && process.env) {
-      return process.env[`VITE_${name}`] || process.env[name];
+      return process.env["VITE_" + name] || process.env[name];
     }
     return undefined;
   },
@@ -16,203 +20,152 @@ const MAX_HISTORY = 30;
 export const normalizePhone = (raw = "") => {
   const digits = String(raw).replace(/\D/g, "");
   if (!digits) return "";
-  if (digits.length <= 11 && !digits.startsWith("55")) return `55${digits}`;
+  if (digits.length <= 11 && !digits.startsWith("55")) return "55" + digits;
   return digits;
 };
 
-const toHex = (buffer) => [...new Uint8Array(buffer)].map((byte) => byte.toString(16).padStart(2, "0")).join("");
+const toHex = (buf) => [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, "0")).join("");
 
-export const sha256Hex = async (value) =>
-  toHex(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(String(value))));
+export const sha256Hex = async (val) =>
+  toHex(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(String(val))));
 
-const hmacHex = async (key, message) => {
-  const encoder = new TextEncoder();
-  const cryptoKey = await crypto.subtle.importKey(
-    "raw",
-    encoder.encode(key),
-    { name: "HMAC", hash: "SHA-256" },
-    false,
-    ["sign"],
-  );
-  return toHex(await crypto.subtle.sign("HMAC", cryptoKey, encoder.encode(message)));
+const hmacHex = async (key, msg) => {
+  const enc = new TextEncoder();
+  const ck = await crypto.subtle.importKey("raw", enc.encode(key), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  return toHex(await crypto.subtle.sign("HMAC", ck, enc.encode(msg)));
 };
 
 const safeEqual = (a = "", b = "") => {
   if (a.length !== b.length) return false;
-  let diff = 0;
-  for (let index = 0; index < a.length; index += 1) diff |= a.charCodeAt(index) ^ b.charCodeAt(index);
-  return diff === 0;
+  let d = 0;
+  for (let i = 0; i < a.length; i += 1) d |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  return d === 0;
 };
 
 export const verifyWebhook = async (request, rawBody) => {
   const shared = secrets.get("WHATSAPP_WEBHOOK_SECRET");
   const appSecret = secrets.get("WHATSAPP_APP_SECRET");
-
-  if (!shared && !appSecret) {
-    return { ok: false, status: 503, reason: "Configure o segredo do webhook para ativar o recebimento." };
-  }
-
-  const headerKey = request.headers.get("apikey") || request.headers.get("x-webhook-secret") || "";
-  if (shared && headerKey && safeEqual(headerKey, shared)) return { ok: true };
-
-  const signature = request.headers.get("x-hub-signature-256") || "";
-  if (appSecret && signature) {
-    const expected = `sha256=${await hmacHex(appSecret, rawBody)}`;
-    if (safeEqual(expected, signature)) return { ok: true };
-  }
-
-  return { ok: false, status: 401, reason: "Assinatura do webhook inválida." };
+  if (!shared && !appSecret) return { ok: false, status: 503, reason: "Segredo ausente." };
+  const hk = request.headers.get("apikey") || request.headers.get("x-webhook-secret") || "";
+  if (shared && hk && safeEqual(hk, shared)) return { ok: true };
+  const sig = request.headers.get("x-hub-signature-256") || "";
+  if (appSecret && sig && safeEqual("sha256=" + (await hmacHex(appSecret, rawBody)), sig)) return { ok: true };
+  return { ok: false, status: 401, reason: "Assinatura invalida." };
 };
 
 export const verifyChallenge = (url) => {
   const token = secrets.get("WHATSAPP_VERIFY_TOKEN");
-  if (!token) return { ok: false, status: 503, reason: "Token de verificação não configurado." };
-  const mode = url.searchParams.get("hub.mode");
-  const given = url.searchParams.get("hub.verify_token");
-  const challenge = url.searchParams.get("hub.challenge");
-  if (mode === "subscribe" && given === token && challenge) return { ok: true, challenge };
-  return { ok: false, status: 403, reason: "Token de verificação inválido." };
+  if (!token) return { ok: false, status: 503, reason: "Token ausente." };
+  const ok = url.searchParams.get("hub.mode") === "subscribe" && url.searchParams.get("hub.verify_token") === token;
+  const ch = url.searchParams.get("hub.challenge");
+  return ok && ch ? { ok: true, challenge: ch } : { ok: false, status: 403, reason: "Token invalido." };
 };
 
-// Extrai texto e também localização GPS enviada pelo cliente na Evolution API ou Meta Cloud API
 export const extractMessages = (payload = {}) => {
-  const messages = [];
-
-  const evolution = payload?.data;
-  if (payload?.event === "messages.upsert" && evolution) {
-    const node = Array.isArray(evolution) ? evolution.at(0) : evolution;
-    if (node?.key?.fromMe) return messages;
-    const loc = node?.message?.locationMessage;
-    const locText = loc
-      ? `[Cliente enviou localização GPS: lat ${loc.degreesLatitude}, lng ${loc.degreesLongitude}${loc.address ? ` - ${loc.address}` : ""}]`
-      : "";
-    const text =
-      node?.message?.conversation ||
-      node?.message?.extendedTextMessage?.text ||
-      node?.message?.imageMessage?.caption ||
-      locText ||
-      "";
-    const phone = normalizePhone(String(node?.key?.remoteJid || "").split("@").at(0));
-    if (phone && String(text).trim()) {
-      messages.push({
-        provider: "evolution",
-        phone,
-        name: node?.pushName || "",
-        text: String(text).trim().slice(0, 1500),
-        instance: payload?.instance || "",
-      });
+  const list = [];
+  const ev = payload?.data;
+  if (payload?.event === "messages.upsert" && ev) {
+    const n = Array.isArray(ev) ? ev.at(0) : ev;
+    if (n?.key?.fromMe) return list;
+    const loc = n?.message?.locationMessage;
+    const lt = loc ? "[GPS: " + loc.degreesLatitude + "," + loc.degreesLongitude + "]" : "";
+    const txt = n?.message?.conversation || n?.message?.extendedTextMessage?.text || n?.message?.imageMessage?.caption || lt || "";
+    const ph = normalizePhone(String(n?.key?.remoteJid || "").split("@").at(0));
+    if (ph && String(txt).trim()) {
+      list.push({ provider: "evolution", phone: ph, name: n?.pushName || "", text: String(txt).trim().slice(0, 1500), instance: payload?.instance || "" });
     }
-    return messages;
+    return list;
   }
-
   for (const entry of payload?.entry || []) {
-    for (const change of entry?.changes || []) {
-      const value = change?.value || {};
-      const contacts = value?.contacts || [];
-      for (const message of value?.messages || []) {
-        const loc = message?.location;
-        const locText = loc
-          ? `[Cliente enviou localização GPS: lat ${loc.latitude}, lng ${loc.longitude}${loc.address ? ` - ${loc.address}` : ""}]`
-          : "";
-        const text = message?.text?.body || message?.button?.text || message?.interactive?.button_reply?.title || locText || "";
-        const phone = normalizePhone(message?.from || "");
-        if (!phone || !String(text).trim()) continue;
-        const contact = contacts.find((item) => item?.wa_id === message?.from);
-        messages.push({
-          provider: "meta",
-          phone,
-          name: contact?.profile?.name || "",
-          text: String(text).trim().slice(0, 1500),
-          phoneNumberId: value?.metadata?.phone_number_id || "",
-        });
+    for (const ch of entry?.changes || []) {
+      const val = ch?.value || {};
+      for (const m of val?.messages || []) {
+        const loc = m?.location;
+        const lt = loc ? "[GPS: " + loc.latitude + "," + loc.longitude + "]" : "";
+        const txt = m?.text?.body || m?.button?.text || m?.interactive?.button_reply?.title || lt || "";
+        const ph = normalizePhone(m?.from || "");
+        if (!ph || !String(txt).trim()) continue;
+        const c = (val?.contacts || []).find((x) => x?.wa_id === m?.from);
+        list.push({ provider: "meta", phone: ph, name: c?.profile?.name || "", text: String(txt).trim().slice(0, 1500), phoneNumberId: val?.metadata?.phone_number_id || "" });
       }
     }
   }
-
-  return messages;
+  return list;
 };
 
-const isSellable = (product) =>
-  product.available !== false && product.status !== "pausado" && product.status !== "esgotado";
-
-const priceLine = (product) => {
-  const promo = Number(product.promo_price || 0);
-  const price = Number(product.price || 0);
-  if (promo > 0 && price > 0 && promo < price) return `de R$ ${price.toFixed(2)} por R$ ${promo.toFixed(2)}`;
-  if (promo > 0) return `R$ ${promo.toFixed(2)}`;
-  return price > 0 ? `R$ ${price.toFixed(2)}` : "";
-};
-
-const shuffleArray = (items, seedSource = "") => {
-  const copy = [...items];
-  let seed = 0;
-  for (let i = 0; i < seedSource.length; i++) {
-    seed = (seed * 31 + seedSource.charCodeAt(i)) >>> 0;
+const shuffle = (arr, key = "") => {
+  const a = [...arr];
+  let s = 0;
+  for (let i = 0; i < key.length; i++) s = (s * 31 + key.charCodeAt(i)) >>> 0;
+  for (let i = a.length - 1; i > 0; i--) {
+    s = (s * 1664525 + 1013904223) >>> 0;
+    const j = s % (i + 1);
+    const t = a[i]; a[i] = a[j]; a[j] = t;
   }
-  for (let i = copy.length - 1; i > 0; i--) {
-    seed = (seed * 1664525 + 1013904223) >>> 0;
-    const j = seed % (i + 1);
-    const tmp = copy[i];
-    copy[i] = copy[j];
-    copy[j] = tmp;
-  }
-  return copy;
+  return a;
 };
 
 const buildReply = async (base44, { config, products, text, history, customerName, customerPhone }) => {
-  const sellable = (products || []).filter(isSellable).slice(0, 120);
-  const shuffled = shuffleArray(sellable, `${customerPhone}-${(history || []).length}`);
-
-  const menu = shuffled
-    .map((product) => {
-      const price = priceLine(product);
-      const cat = product.category ? `[${product.category}] ` : "";
-      return `- ${cat}${product.name}${price ? ` (${price})` : ""}${product.description ? `: ${product.description}` : ""}`;
-    })
-    .join("\n");
-
-  const historyText = (history || [])
-    .slice(-24)
-    .map((item) => `${item.from === "cliente" ? "Cliente" : "Vick"}: ${item.text}`)
-    .join("\n");
-
-  const aiName = config.ai_name || "Vick";
-  const storeName = config.store_name || "Lord Burger";
-
-  const prompt = `Você é ${aiName}, atendente humana especialista do delivery da hamburgueria artesanal ${storeName} em ${config.city || "Formosa"}-${config.state || "GO"}.
-Nome do cliente no WhatsApp: ${customerName || "Cliente"}.
-Tom de voz: ${config.ai_tone || "simpática, natural, acolhedora e vendedora consultiva"}.
-${config.ai_persona ? `Estilo de fala: ${config.ai_persona}` : ""}
-${config.ai_avoid ? `Evite estritamente: ${config.ai_avoid}` : ""}
-Instruções da loja: ${config.ai_instructions || "Atenda como uma humana real, ajude a escolher e feche o pedido completo passo a passo."}
-Horário de funcionamento: ${config.ai_hours || "consulte a loja"}.
-Pedido mínimo: ${config.min_order ? `R$ ${Number(config.min_order).toFixed(2)}` : "sem mínimo"}.
-Taxa de entrega padrão: ${config.courier_default_fee ? `R$ ${Number(config.courier_default_fee).toFixed(2)}` : "a confirmar conforme bairro"}.
-
-CARDÁPIO REAL ATUALIZADO (use SOMENTE produtos e preços exatos desta lista; NUNCA invente itens ou valores):
-${menu || "cardápio indisponível no momento"}
-
-REGRAS DE OURO DE ATENDIMENTO HUMANO NO WHATSAPP:
-1. UMA ETAPA POR VEZ: Nunca despeje várias perguntas na mesma mensagem. Avance passo a passo como uma atendente real em 2 a 4 linhas curtas (sem markdown pesado e usando no máximo 1 emoji sutil).
-2. VARIAÇÃO INTELIGENTE DE PRODUTOS (PROIBIDO REPETIR):
-   - Leia todo o histórico abaixo: NUNCA repita o mesmo acompanhamento, bebida ou lanche já oferecido antes nesta conversa!
-   - Varie as sugestões combinando diferentes itens do cardápio (porções variadas, batatas especiais, refrigerantes lata/2L, sucos, adicionais ou combos). Se o cliente recusar adicional, respeite imediatamente sem insistir.
-3. ROTEIRO COMPLETO DE FECHAMENTO (verifique no histórico em qual passo o cliente já está para não repetir perguntas):
-   - Passo 1 (Escolha): Ajude a escolher o(s) lanche(s) ou tire dúvidas de ingredientes e valores exatos.
-   - Passo 2 (Observações): Confirme se deseja retirar algum ingrediente ou pôr alguma observação no lanche.
-   - Passo 3 (Bebida / Acompanhamento): Se ainda não pediu bebida ou acompanhamento, pergunte naturalmente se quer um refrigerante/suco gelado ou porção do cardápio para combinar.
-   - Passo 4 (Entrega/Retirada e Localização): Pergunte se será Entrega ou Retirada. Se for Entrega, peça o endereço completo (Rua, Número, Bairro, Referência) e avise que ele também pode enviar a localização atual pelo WhatsApp!
-   - Passo 5 (Pagamento e Troco): Pergunte a forma de pagamento (Pix, Cartão na entrega ou Dinheiro — se Dinheiro, pergunte se precisa de troco e para quanto).
-   - Passo 6 (Resumo e Soma Exata): Quando tiver itens + endereço/retirada + pagamento, some os valores exatamente (incluindo a taxa de entrega se for delivery), envie o resumo claro do pedido e pergunte se pode mandar preparar na chapa!
-
-${historyText ? `HISTÓRICO DA CONVERSA ATÉ AGORA:\n${historyText}\n` : ""}MENSAGEM ATUAL DO CLIENTE: ${text}
-
-Responda agora como ${aiName}:`;
-
-  const result = await base44.asServiceRole.integrations.Core.InvokeLLM({ prompt });
-  return typeof result === "string" ? result.trim() : String(result ?? "").trim();
+  const valid = (products || []).filter((p) => p.available !== false && p.status !== "pausado" && p.status !== "esgotado").slice(0, 120);
+  const menu = shuffle(valid, customerPhone + "-" + (history || []).length).map((p) => {
+    const pr = Number(p.promo_price || 0) > 0 ? Number(p.promo_price).toFixed(2) : Number(p.price || 0).toFixed(2);
+    return "- " + p.name + " (R$ " + pr + ")" + (p.description ? ": " + p.description : "");
+  }).join("\n");
+  const hist = (history || []).slice(-24).map((h) => (h.from === "cliente" ? "Cliente: " : "Vick: ") + h.text).join("\n");
+  const ai = config.ai_name || "Vick";
+  const prompt = [
+    "Voce e " + ai + ", atendente humana do delivery " + (config.store_name || "Lord Burger") + " em Formosa-GO.",
+    "Cliente: " + (customerName || "Cliente") + ". Tom: " + (config.ai_tone || "simpatica e vendedora consultiva") + ".",
+    config.ai_instructions ? "Instrucoes: " + config.ai_instructions : "",
+    "Taxa padrao: " + (config.courier_default_fee ? "R$ " + Number(config.courier_default_fee).toFixed(2) : "a confirmar") + ".",
+    "CARDAPIO OFICIAL (use somente estes itens e valores):\n" + (menu || "indisponivel"),
+    "REGRAS: 1) Faca UMA pergunta por vez em 2 a 4 linhas curtas (sem markdown, max 1 emoji). 2) Varie sugestoes sem repetir itens ja oferecidos no historico. 3) Siga a ordem: escolha do lanche -> observacoes -> bebida ou porcao variada -> entrega ou retirada (peca endereco ou GPS) -> pagamento (Pix, Cartao ou Dinheiro e troco) -> resumo com soma exata.",
+    hist ? "HISTORICO:\n" + hist : "",
+    "MENSAGEM DO CLIENTE: " + text
+  ].filter(Boolean).join("\n\n");
+  const res = await base44.asServiceRole.integrations.Core.InvokeLLM({ prompt });
+  return typeof res === "string" ? res.trim() : String(res ?? "").trim();
 };
 
-const sendReply = async (message, text) => {
+const sendReply = async (msg, text) => {
   try {
-    const apiUrl = secrets.get("EVOLUTION_API_URL");
+    const u = secrets.get("EVOLUTION_API_URL");
+    const k = secrets.get("EVOLUTION_API_KEY");
+    const inst = secrets.get("EVOLUTION_INSTANCE") || msg.instance;
+    if (msg.provider === "evolution" && u && k && inst) {
+      const r = await fetch(String(u).replace(/\/$/, "") + "/message/sendText/" + encodeURIComponent(inst), {
+        method: "POST", headers: { "Content-Type": "application/json", apikey: k }, body: JSON.stringify({ number: msg.phone, text })
+      });
+      return { sent: r.ok };
+    }
+    const mt = secrets.get("META_WHATSAPP_TOKEN");
+    if (msg.provider === "meta" && mt && msg.phoneNumberId) {
+      const r = await fetch("https://" + "://facebook.com" + encodeURIComponent(msg.phoneNumberId) + "/messages", {
+        method: "POST", headers: { "Content-Type": "application/json", Authorization: "Bearer " + mt },
+        body: JSON.stringify({ messaging_product: "whatsapp", to: msg.phone, type: "text", text: { body: text } })
+      });
+      return { sent: r.ok };
+    }
+  } catch (_) {}
+  return { sent: false };
+};
+
+export const handleInbound = async (base44, message) => {
+  const db = base44.asServiceRole;
+  const [configs, products] = await Promise.all([db.entities.StoreConfig.list("-created_date", 1), db.entities.Product.list("name", 200)]);
+  const config = configs?.at(0) || {};
+  const now = new Date().toISOString();
+  const found = await db.entities.WhatsAppConversation.filter({ customer_phone: message.phone });
+  const existing = found?.at(0) || null;
+  const history = Array.isArray(existing?.messages) ? existing.messages.slice(-MAX_HISTORY) : [];
+  let reply = "";
+  try {
+    reply = await buildReply(base44, { config, products, text: message.text, history, customerName: message.name || existing?.customer_name || "", customerPhone: message.phone });
+  } catch (_) {}
+  const messages = [...history, { from: "cliente", text: message.text, at: now }, ...(reply ? [{ from: "vick", text: reply, at: new Date().toISOString() }] : [])].slice(-MAX_HISTORY);
+  const funnelStatus = existing?.funnel_status === "convertido" ? "convertido" : reply ? "em_atendimento" : existing?.funnel_status || "novo_lead";
+  const payload = { restaurant_id: config.id || "", customer_phone: message.phone, customer_name: message.name || existing?.customer_name || "", funnel_status: funnelStatus, last_message: reply || message.text, messages, updated_at: now };
+  const conv = existing ? await db.entities.WhatsAppConversation.update(existing.id, payload) : await db.entities.WhatsAppConversation.create(payload);
+  const delivery = reply ? await sendReply(message, reply) : { sent: false };
+  return { conversation_id: conv.id, reply, replied: delivery.sent };
+};
