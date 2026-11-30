@@ -1,66 +1,183 @@
-import { createFileRoute } from "@tanstack/react-router";
-import { extractMessages, handleInbound, verifyChallenge, verifyWebhook } from "@/lib/whatsapp.server";
+export const gatewayModel = () => {
+  throw new Error("AI gateway not configured.");
+};
 
-export const Route = createFileRoute("/api/webhooks/whatsapp")({
-  server: {
-    handlers: {
-      GET: async ({ request, context }) => {
-        const url = new URL(request.url);
-        if (url.searchParams.get("diag") === "1") {
-          let dbStatus = "ok";
-          try {
-            const base44 = context.getBase44?.() || (await import("@/api/base44Server")).default;
-            await base44.asServiceRole.entities.WhatsAppConversation.list("-created_date", 1);
-          } catch (err) {
-            dbStatus = err?.message || "erro_supabase";
-          }
-          return Response.json({ ok: true, dbStatus });
-        }
-
-        const check = verifyChallenge(url);
-        if (!check.ok) return Response.json({ ok: false, error: check.reason }, { status: check.status });
-        return new Response(check.challenge, {
-          status: 200,
-          headers: { "Content-Type": "text/plain" },
-        });
-      },
-      POST: async ({ request, context }) => {
-        const rawBody = await request.text();
-        const check = await verifyWebhook(request, rawBody);
-        if (!check.ok) {
-          console.log("WEBHOOK_AUTH_FAIL:", check.reason);
-          return Response.json({ ok: false, error: check.reason }, { status: check.status });
-        }
-
-        let payload = {};
-        try {
-          payload = JSON.parse(rawBody || "{}");
-        } catch {
-          return Response.json({ ok: false, error: "JSON invalido." }, { status: 400 });
-        }
-
-        const messages = extractMessages(payload);
-        console.log("WEBHOOK_EXTRACTED_COUNT:", messages.length, "KEYS:", Object.keys(payload));
-        if (!messages.length) {
-          console.log("WEBHOOK_RAW_PREVIEW:", rawBody.slice(0, 400));
-          return Response.json({ ok: true, processed: 0 });
-        }
-
-        const base44 = context.getBase44?.() || (await import("@/api/base44Server")).default;
-        const results = [];
-        for (const message of messages.slice(0, 5)) {
-          try {
-            const result = await handleInbound(base44, message);
-            console.log("WEBHOOK_SUCCESS:", JSON.stringify(result));
-            results.push({ phone: message.phone, ...result });
-          } catch (error) {
-            console.error("WEBHOOK_INBOUND_ERROR:", error?.message || error);
-            results.push({ phone: message.phone, error: error?.message || "falha ao processar" });
-          }
-        }
-
-        return Response.json({ ok: true, processed: results.length, results });
-      },
-    },
+const secrets = {
+  get: (name) => {
+    if (typeof import.meta !== "undefined" && import.meta.env) {
+      const v = import.meta.env["VITE_" + name] || import.meta.env[name];
+      if (v) return v;
+    }
+    if (typeof process !== "undefined" && process.env) {
+      return process.env["VITE_" + name] || process.env[name];
+    }
+    return undefined;
   },
-});
+};
+
+const MAX_HISTORY = 30;
+
+export const normalizePhone = (raw = "") => {
+  const digits = String(raw).replace(/\D/g, "");
+  if (!digits) return "";
+  if (digits.length <= 11 && !digits.startsWith("55")) return "55" + digits;
+  return digits;
+};
+
+const toHex = (buf) => [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, "0")).join("");
+
+export const sha256Hex = async (val) =>
+  toHex(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(String(val))));
+
+const hmacHex = async (key, msg) => {
+  const enc = new TextEncoder();
+  const ck = await crypto.subtle.importKey("raw", enc.encode(key), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  return toHex(await crypto.subtle.sign("HMAC", ck, enc.encode(msg)));
+};
+
+const safeEqual = (a = "", b = "") => {
+  if (a.length !== b.length) return false;
+  let d = 0;
+  for (let i = 0; i < a.length; i += 1) d |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  return d === 0;
+};
+
+export const verifyWebhook = async (request, rawBody) => {
+  const shared = secrets.get("WHATSAPP_WEBHOOK_SECRET");
+  const appSecret = secrets.get("WHATSAPP_APP_SECRET");
+  if (!shared && !appSecret) return { ok: false, status: 503, reason: "Segredo ausente." };
+  const hk = request.headers.get("apikey") || request.headers.get("x-webhook-secret") || "";
+  if (shared && hk && safeEqual(hk, shared)) return { ok: true };
+  const sig = request.headers.get("x-hub-signature-256") || "";
+  if (appSecret && sig && safeEqual("sha256=" + (await hmacHex(appSecret, rawBody)), sig)) return { ok: true };
+  return { ok: false, status: 401, reason: "Assinatura invalida." };
+};
+
+export const verifyChallenge = (url) => {
+  const token = secrets.get("WHATSAPP_VERIFY_TOKEN");
+  if (!token) return { ok: false, status: 503, reason: "Token ausente." };
+  const ok = url.searchParams.get("hub.mode") === "subscribe" && url.searchParams.get("hub.verify_token") === token;
+  const ch = url.searchParams.get("hub.challenge");
+  return ok && ch ? { ok: true, challenge: ch } : { ok: false, status: 403, reason: "Token invalido." };
+};
+
+export const extractMessages = (payload = {}) => {
+  const list = [];
+  const ev = payload?.data;
+  if (payload?.event === "messages.upsert" && ev) {
+    const n = Array.isArray(ev) ? ev.at(0) : ev;
+    if (n?.key?.fromMe) return list;
+    const loc = n?.message?.locationMessage;
+    const lt = loc ? "[GPS: " + loc.degreesLatitude + "," + loc.degreesLongitude + "]" : "";
+    const txt = n?.message?.conversation || n?.message?.extendedTextMessage?.text || n?.message?.imageMessage?.caption || lt || "";
+    const ph = normalizePhone(String(n?.key?.remoteJid || "").split("@").at(0));
+    if (ph && String(txt).trim()) {
+      list.push({ provider: "evolution", phone: ph, name: n?.pushName || "", text: String(txt).trim().slice(0, 1500), instance: payload?.instance || "" });
+    }
+    return list;
+  }
+  for (const entry of payload?.entry || []) {
+    for (const ch of entry?.changes || []) {
+      const val = ch?.value || {};
+      for (const m of val?.messages || []) {
+        const loc = m?.location;
+        const lt = loc ? "[GPS: " + loc.latitude + "," + loc.longitude + "]" : "";
+        const txt = m?.text?.body || m?.button?.text || m?.interactive?.button_reply?.title || lt || "";
+        const ph = normalizePhone(m?.from || "");
+        if (!ph || !String(txt).trim()) continue;
+        const c = (val?.contacts || []).find((x) => x?.wa_id === m?.from);
+        list.push({ provider: "meta", phone: ph, name: c?.profile?.name || "", text: String(txt).trim().slice(0, 1500), phoneNumberId: val?.metadata?.phone_number_id || "" });
+      }
+    }
+  }
+  return list;
+};
+
+const shuffle = (arr, key = "") => {
+  const a = [...arr];
+  let s = 0;
+  for (let i = 0; i < key.length; i++) s = (s * 31 + key.charCodeAt(i)) >>> 0;
+  for (let i = a.length - 1; i > 0; i--) {
+    s = (s * 1664525 + 1013904223) >>> 0;
+    const j = s % (i + 1);
+    const t = a[i]; a[i] = a[j]; a[j] = t;
+  }
+  return a;
+};
+
+const buildReply = async (base44, { config, products, text, history, customerName, customerPhone }) => {
+  const valid = (products || []).filter((p) => p.available !== false && p.status !== "pausado" && p.status !== "esgotado").slice(0, 120);
+  const menu = shuffle(valid, customerPhone + "-" + (history || []).length).map((p) => {
+    const pr = Number(p.promo_price || 0) > 0 ? Number(p.promo_price).toFixed(2) : Number(p.price || 0).toFixed(2);
+    return "- " + p.name + " (R$ " + pr + ")" + (p.description ? ": " + p.description : "");
+  }).join("\n");
+  const hist = (history || []).slice(-24).map((h) => (h.from === "cliente" ? "Cliente: " : "Vick: ") + h.text).join("\n");
+  const ai = config.ai_name || "Vick";
+  const prompt = [
+    "Voce e " + ai + ", atendente humana do delivery " + (config.store_name || "Lord Burger") + " em Formosa-GO.",
+    "Cliente: " + (customerName || "Cliente") + ". Tom: " + (config.ai_tone || "simpatica e vendedora consultiva") + ".",
+    config.ai_instructions ? "Instrucoes: " + config.ai_instructions : "",
+    "Taxa padrao: " + (config.courier_default_fee ? "R$ " + Number(config.courier_default_fee).toFixed(2) : "a confirmar") + ".",
+    "CARDAPIO OFICIAL (use somente estes itens e valores):\n" + (menu || "indisponivel"),
+    "REGRAS: 1) Faca UMA pergunta por vez em 2 a 4 linhas curtas (sem markdown, max 1 emoji). 2) Varie sugestoes sem repetir itens ja oferecidos no historico. 3) Siga a ordem: escolha do lanche -> observacoes -> bebida ou porcao variada -> entrega ou retirada (peca endereco ou GPS) -> pagamento (Pix, Cartao ou Dinheiro e troco) -> resumo com soma exata.",
+    hist ? "HISTORICO:\n" + hist : "",
+    "MENSAGEM DO CLIENTE: " + text
+  ].filter(Boolean).join("\n\n");
+  const res = await base44.asServiceRole.integrations.Core.InvokeLLM({ prompt });
+  return typeof res === "string" ? res.trim() : String(res ?? "").trim();
+};
+
+const sendReply = async (msg, text) => {
+  try {
+    const u = secrets.get("EVOLUTION_API_URL");
+    const k = secrets.get("EVOLUTION_API_KEY");
+    const inst = secrets.get("EVOLUTION_INSTANCE") || msg.instance;
+    if (msg.provider === "evolution" && u && k && inst) {
+      const r = await fetch(String(u).replace(/\/$/, "") + "/message/sendText/" + encodeURIComponent(inst), {
+        method: "POST", headers: { "Content-Type": "application/json", apikey: k }, body: JSON.stringify({ number: msg.phone, text })
+      });
+      return { sent: r.ok };
+    }
+    const mt = secrets.get("META_WHATSAPP_TOKEN");
+    if (msg.provider === "meta" && mt && msg.phoneNumberId) {
+      const phones = [];
+      if (msg.phone.startsWith("55") && msg.phone.length === 12) {
+        phones.push(msg.phone.slice(0, 4) + "9" + msg.phone.slice(4));
+      }
+      phones.push(msg.phone);
+      for (const toPhone of phones) {
+        const r = await fetch("https://" + "://facebook.com" + encodeURIComponent(msg.phoneNumberId) + "/messages", {
+          method: "POST",
+          headers: { "Content-Type": "application/json", Authorization: "Bearer " + mt },
+          body: JSON.stringify({ messaging_product: "whatsapp", to: toPhone, type: "text", text: { body: text } })
+        });
+        if (r.ok) return { sent: true };
+        const errTxt = await r.text();
+        console.log("META_SEND_ERR (" + toPhone + "):", errTxt);
+      }
+    }
+  } catch (e) {
+    console.log("SEND_REPLY_EX:", e?.message);
+  }
+  return { sent: false };
+};
+
+export const handleInbound = async (base44, message) => {
+  const db = base44.asServiceRole;
+  const [configs, products] = await Promise.all([db.entities.StoreConfig.list("-created_date", 1), db.entities.Product.list("name", 200)]);
+  const config = configs?.at(0) || {};
+  const now = new Date().toISOString();
+  const found = await db.entities.WhatsAppConversation.filter({ customer_phone: message.phone });
+  const existing = found?.at(0) || null;
+  const history = Array.isArray(existing?.messages) ? existing.messages.slice(-MAX_HISTORY) : [];
+  let reply = "";
+  try {
+    reply = await buildReply(base44, { config, products, text: message.text, history, customerName: message.name || existing?.customer_name || "", customerPhone: message.phone });
+  } catch (_) {}
+  const messages = [...history, { from: "cliente", text: message.text, at: now }, ...(reply ? [{ from: "vick", text: reply, at: new Date().toISOString() }] : [])].slice(-MAX_HISTORY);
+  const funnelStatus = existing?.funnel_status === "convertido" ? "convertido" : reply ? "em_atendimento" : existing?.funnel_status || "novo_lead";
+  const payload = { restaurant_id: config.id || "", customer_phone: message.phone, customer_name: message.name || existing?.customer_name || "", funnel_status: funnelStatus, last_message: reply || message.text, messages, updated_at: now };
+  const conv = existing ? await db.entities.WhatsAppConversation.update(existing.id, payload) : await db.entities.WhatsAppConversation.create(payload);
+  const delivery = reply ? await sendReply(message, reply) : { sent: false };
+  return { conversation_id: conv.id, reply, replied: delivery.sent };
+};
