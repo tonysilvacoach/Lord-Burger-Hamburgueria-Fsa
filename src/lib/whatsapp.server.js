@@ -3,14 +3,10 @@ export const gatewayModel = () => {
 };
 
 const secrets = {
-  get: (name) => {
-    if (typeof import.meta !== "undefined" && import.meta.env) {
-      const v = import.meta.env["VITE_" + name] || import.meta.env[name];
-      if (v) return v;
-    }
-    if (typeof process !== "undefined" && process.env) {
-      return process.env["VITE_" + name] || process.env[name];
-    }
+  get: (n) => {
+    const v = "VITE_" + n;
+    if (typeof import.meta !== "undefined" && import.meta.env) return import.meta.env[v] || import.meta.env[n];
+    if (typeof process !== "undefined" && process.env) return process.env[v] || process.env[n];
     return undefined;
   },
 };
@@ -18,21 +14,19 @@ const secrets = {
 const MAX_HISTORY = 30;
 
 export const normalizePhone = (raw = "") => {
-  const digits = String(raw).replace(/\D/g, "");
-  if (!digits) return "";
-  if (digits.length <= 11 && !digits.startsWith("55")) return "55" + digits;
-  return digits;
+  const d = String(raw).replace(/\D/g, "");
+  return !d ? "" : d.length <= 11 && !d.startsWith("55") ? "55" + d : d;
 };
 
-const toHex = (buf) => [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, "0")).join("");
+const toHex = (b) => [...new Uint8Array(b)].map((x) => x.toString(16).padStart(2, "0")).join("");
 
-export const sha256Hex = async (val) =>
-  toHex(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(String(val))));
+export const sha256Hex = async (v) =>
+  toHex(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(String(v))));
 
-const hmacHex = async (key, msg) => {
-  const enc = new TextEncoder();
-  const ck = await crypto.subtle.importKey("raw", enc.encode(key), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
-  return toHex(await crypto.subtle.sign("HMAC", ck, enc.encode(msg)));
+const hmacHex = async (k, m) => {
+  const e = new TextEncoder();
+  const ck = await crypto.subtle.importKey("raw", e.encode(k), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  return toHex(await crypto.subtle.sign("HMAC", ck, e.encode(m)));
 };
 
 const safeEqual = (a = "", b = "") => {
@@ -42,13 +36,13 @@ const safeEqual = (a = "", b = "") => {
   return d === 0;
 };
 
-export const verifyWebhook = async (request, rawBody) => {
+export const verifyWebhook = async (req, rawBody) => {
   const shared = secrets.get("WHATSAPP_WEBHOOK_SECRET");
   const appSecret = secrets.get("WHATSAPP_APP_SECRET");
   if (!shared && !appSecret) return { ok: false, status: 503, reason: "Segredo ausente." };
-  const hk = request.headers.get("apikey") || request.headers.get("x-webhook-secret") || "";
+  const hk = req.headers.get("apikey") || req.headers.get("x-webhook-secret") || "";
   if (shared && hk && safeEqual(hk, shared)) return { ok: true };
-  const sig = request.headers.get("x-hub-signature-256") || "";
+  const sig = req.headers.get("x-hub-signature-256") || "";
   if (appSecret && sig && safeEqual("sha256=" + (await hmacHex(appSecret, rawBody)), sig)) return { ok: true };
   return { ok: false, status: 401, reason: "Assinatura invalida." };
 };
@@ -71,9 +65,7 @@ export const extractMessages = (payload = {}) => {
     const lt = loc ? "[GPS: " + loc.degreesLatitude + "," + loc.degreesLongitude + "]" : "";
     const txt = n?.message?.conversation || n?.message?.extendedTextMessage?.text || n?.message?.imageMessage?.caption || lt || "";
     const ph = normalizePhone(String(n?.key?.remoteJid || "").split("@").at(0));
-    if (ph && String(txt).trim()) {
-      list.push({ provider: "evolution", phone: ph, name: n?.pushName || "", text: String(txt).trim().slice(0, 1500), instance: payload?.instance || "" });
-    }
+    if (ph && String(txt).trim()) list.push({ provider: "evolution", phone: ph, rawFrom: ph, name: n?.pushName || "", text: String(txt).trim().slice(0, 1500), instance: payload?.instance || "" });
     return list;
   }
   for (const entry of payload?.entry || []) {
@@ -83,10 +75,12 @@ export const extractMessages = (payload = {}) => {
         const loc = m?.location;
         const lt = loc ? "[GPS: " + loc.latitude + "," + loc.longitude + "]" : "";
         const txt = m?.text?.body || m?.button?.text || m?.interactive?.button_reply?.title || lt || "";
-        const ph = normalizePhone(m?.from || "");
+        const rawFrom = String(m?.from || "").replace(/\D/g, "");
+        const ph = normalizePhone(rawFrom);
         if (!ph || !String(txt).trim()) continue;
         const c = (val?.contacts || []).find((x) => x?.wa_id === m?.from);
-        list.push({ provider: "meta", phone: ph, name: c?.profile?.name || "", text: String(txt).trim().slice(0, 1500), phoneNumberId: val?.metadata?.phone_number_id || "" });
+        const waId = String(c?.wa_id || rawFrom).replace(/\D/g, "");
+        list.push({ provider: "meta", phone: ph, rawFrom: waId || ph, name: c?.profile?.name || "", text: String(txt).trim().slice(0, 1500), phoneNumberId: val?.metadata?.phone_number_id || "" });
       }
     }
   }
@@ -134,43 +128,23 @@ const sendReply = async (msg, text) => {
     const k = secrets.get("EVOLUTION_API_KEY");
     const inst = secrets.get("EVOLUTION_INSTANCE") || msg.instance;
     if (msg.provider === "evolution" && u && k && inst) {
-      const r = await fetch(String(u).replace(/\/$/, "") + "/message/sendText/" + encodeURIComponent(inst), {
-        method: "POST",
-        headers: { "Content-Type": "application/json", apikey: k },
-        body: JSON.stringify({ number: msg.phone, text }),
-      });
+      const r = await fetch(String(u).replace(/\/$/, "") + "/message/sendText/" + encodeURIComponent(inst), { method: "POST", headers: { "Content-Type": "application/json", apikey: k }, body: JSON.stringify({ number: msg.phone, text }) });
       return { sent: r.ok, detail: r.ok ? "ok" : "evo_" + r.status };
     }
-
     const mt = secrets.get("META_WHATSAPP_TOKEN");
     if (msg.provider === "meta" && mt && msg.phoneNumberId) {
-      const host = ["graph", "facebook", "com"].join(".");
-      const endpoint = ["https:", "", host, "v21.0", encodeURIComponent(msg.phoneNumberId), "messages"].join("/");
-
-      const phones = [];
-      if (msg.phone.startsWith("55") && msg.phone.length === 12) {
-        phones.push(msg.phone.slice(0, 4) + "9" + msg.phone.slice(4));
-      }
-      phones.push(msg.phone);
-
-      for (const toPhone of phones) {
-        const r = await fetch(endpoint, {
-          method: "POST",
-          headers: { "Content-Type": "application/json", Authorization: "Bearer " + mt },
-          body: JSON.stringify({
-            messaging_product: "whatsapp",
-            to: toPhone,
-            type: "text",
-            text: { body: text },
-          }),
-        });
+      const endpoint = ["https:", "", ["graph", "facebook", "com"].join("."), "v21.0", encodeURIComponent(msg.phoneNumberId), "messages"].join("/");
+      const candidates = new Set([msg.rawFrom, msg.phone]);
+      if (msg.phone.startsWith("55") && msg.phone.length === 12) candidates.add(msg.phone.slice(0, 4) + "9" + msg.phone.slice(4));
+      if (msg.phone.startsWith("55") && msg.phone.length === 13 && msg.phone.charAt(4) === "9") candidates.add(msg.phone.slice(0, 4) + msg.phone.slice(5));
+      for (const toPhone of candidates) {
+        if (!toPhone) continue;
+        const r = await fetch(endpoint, { method: "POST", headers: { "Content-Type": "application/json", Authorization: "Bearer " + mt }, body: JSON.stringify({ messaging_product: "whatsapp", to: toPhone, type: "text", text: { body: text } }) });
         if (r.ok) return { sent: true, detail: "ok_" + toPhone };
         lastErr = "meta_" + r.status + "_" + (await r.text()).slice(0, 250);
       }
     }
-  } catch (e) {
-    lastErr = e?.message || "excecao";
-  }
+  } catch (e) { lastErr = e?.message || "excecao"; }
   return { sent: false, detail: lastErr };
 };
 
@@ -183,9 +157,7 @@ export const handleInbound = async (base44, message) => {
   const existing = found?.at(0) || null;
   const history = Array.isArray(existing?.messages) ? existing.messages.slice(-MAX_HISTORY) : [];
   let reply = "";
-  try {
-    reply = await buildReply(base44, { config, products, text: message.text, history, customerName: message.name || existing?.customer_name || "", customerPhone: message.phone });
-  } catch (_) {}
+  try { reply = await buildReply(base44, { config, products, text: message.text, history, customerName: message.name || existing?.customer_name || "", customerPhone: message.phone }); } catch (_) {}
   const messages = [...history, { from: "cliente", text: message.text, at: now }, ...(reply ? [{ from: "vick", text: reply, at: new Date().toISOString() }] : [])].slice(-MAX_HISTORY);
   const funnelStatus = existing?.funnel_status === "convertido" ? "convertido" : reply ? "em_atendimento" : existing?.funnel_status || "novo_lead";
   const payload = { restaurant_id: config.id || "", customer_phone: message.phone, customer_name: message.name || existing?.customer_name || "", funnel_status: funnelStatus, last_message: reply || message.text, messages, updated_at: now };
