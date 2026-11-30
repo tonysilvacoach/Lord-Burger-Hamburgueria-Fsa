@@ -128,6 +128,7 @@ const buildReply = async (base44, { config, products, text, history, customerNam
 };
 
 const sendReply = async (msg, text) => {
+  let lastErr = "sem_credenciais";
   try {
     const u = secrets.get("EVOLUTION_API_URL");
     const k = secrets.get("EVOLUTION_API_KEY");
@@ -136,18 +137,29 @@ const sendReply = async (msg, text) => {
       const r = await fetch(String(u).replace(/\/$/, "") + "/message/sendText/" + encodeURIComponent(inst), {
         method: "POST", headers: { "Content-Type": "application/json", apikey: k }, body: JSON.stringify({ number: msg.phone, text })
       });
-      return { sent: r.ok };
+      return { sent: r.ok, detail: r.ok ? "ok" : "evo_" + r.status };
     }
     const mt = secrets.get("META_WHATSAPP_TOKEN");
     if (msg.provider === "meta" && mt && msg.phoneNumberId) {
-      const r = await fetch("https://" + "://facebook.com" + encodeURIComponent(msg.phoneNumberId) + "/messages", {
-        method: "POST", headers: { "Content-Type": "application/json", Authorization: "Bearer " + mt },
-        body: JSON.stringify({ messaging_product: "whatsapp", to: msg.phone, type: "text", text: { body: text } })
-      });
-      return { sent: r.ok };
+      const phones = [];
+      if (msg.phone.startsWith("55") && msg.phone.length === 12) {
+        phones.push(msg.phone.slice(0, 4) + "9" + msg.phone.slice(4));
+      }
+      phones.push(msg.phone);
+      for (const toPhone of phones) {
+        const r = await fetch("https://" + "://facebook.com" + encodeURIComponent(msg.phoneNumberId) + "/messages", {
+          method: "POST",
+          headers: { "Content-Type": "application/json", Authorization: "Bearer " + mt },
+          body: JSON.stringify({ messaging_product: "whatsapp", to: toPhone, type: "text", text: { body: text } })
+        });
+        if (r.ok) return { sent: true, detail: "ok_" + toPhone };
+        lastErr = "meta_" + r.status + "_" + (await r.text()).slice(0, 200);
+      }
     }
-  } catch (_) {}
-  return { sent: false };
+  } catch (e) {
+    lastErr = e?.message || "excecao";
+  }
+  return { sent: false, detail: lastErr };
 };
 
 export const handleInbound = async (base44, message) => {
@@ -166,6 +178,6 @@ export const handleInbound = async (base44, message) => {
   const funnelStatus = existing?.funnel_status === "convertido" ? "convertido" : reply ? "em_atendimento" : existing?.funnel_status || "novo_lead";
   const payload = { restaurant_id: config.id || "", customer_phone: message.phone, customer_name: message.name || existing?.customer_name || "", funnel_status: funnelStatus, last_message: reply || message.text, messages, updated_at: now };
   const conv = existing ? await db.entities.WhatsAppConversation.update(existing.id, payload) : await db.entities.WhatsAppConversation.create(payload);
-  const delivery = reply ? await sendReply(message, reply) : { sent: false };
-  return { conversation_id: conv.id, reply, replied: delivery.sent };
+  const delivery = reply ? await sendReply(message, reply) : { sent: false, detail: "sem_resposta_ia" };
+  return { conversation_id: conv.id, reply, replied: delivery.sent, detail: delivery.detail };
 };
