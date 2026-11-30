@@ -134,8 +134,10 @@ const sendReply = async (msg, text) => {
     const mt = secrets.get("META_WHATSAPP_TOKEN");
     if (msg.provider === "meta" && mt && msg.phoneNumberId) {
       const endpoint = ["https:", "", ["graph", "facebook", "com"].join("."), "v21.0", encodeURIComponent(msg.phoneNumberId), "messages"].join("/");
-      const candidates = new Set([msg.rawFrom, msg.phone]);
+      const candidates = new Set();
       if (msg.phone.startsWith("55") && msg.phone.length === 12) candidates.add(msg.phone.slice(0, 4) + "9" + msg.phone.slice(4));
+      if (msg.rawFrom) candidates.add(msg.rawFrom);
+      candidates.add(msg.phone);
       if (msg.phone.startsWith("55") && msg.phone.length === 13 && msg.phone.charAt(4) === "9") candidates.add(msg.phone.slice(0, 4) + msg.phone.slice(5));
       for (const toPhone of candidates) {
         if (!toPhone) continue;
