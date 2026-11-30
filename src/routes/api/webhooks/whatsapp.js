@@ -1,8 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { extractMessages, handleInbound, verifyChallenge, verifyWebhook } from "@/lib/whatsapp.server";
 
-let lastLog = { status: "aguardando_primeira_mensagem" };
-
 export const Route = createFileRoute("/api/webhooks/whatsapp")({
   server: {
     handlers: {
@@ -16,14 +14,7 @@ export const Route = createFileRoute("/api/webhooks/whatsapp")({
           } catch (err) {
             dbStatus = err?.message || "erro_supabase";
           }
-          return Response.json({
-            ok: true,
-            dbStatus,
-            hasVerifyToken: !!(import.meta.env.VITE_WHATSAPP_VERIFY_TOKEN || import.meta.env.WHATSAPP_VERIFY_TOKEN),
-            hasAppSecret: !!(import.meta.env.VITE_WHATSAPP_APP_SECRET || import.meta.env.WHATSAPP_APP_SECRET),
-            hasMetaToken: !!(import.meta.env.VITE_META_WHATSAPP_TOKEN || import.meta.env.META_META_WHATSAPP_TOKEN || import.meta.env.META_WHATSAPP_TOKEN),
-            lastLog,
-          });
+          return Response.json({ ok: true, dbStatus });
         }
 
         const check = verifyChallenge(url);
@@ -37,12 +28,7 @@ export const Route = createFileRoute("/api/webhooks/whatsapp")({
         const rawBody = await request.text();
         const check = await verifyWebhook(request, rawBody);
         if (!check.ok) {
-          lastLog = {
-            at: new Date().toISOString(),
-            status: "erro_assinatura",
-            reason: check.reason,
-            hasSigHeader: !!request.headers.get("x-hub-signature-256"),
-          };
+          console.log("WEBHOOK_AUTH_FAIL:", check.reason);
           return Response.json({ ok: false, error: check.reason }, { status: check.status });
         }
 
@@ -50,13 +36,13 @@ export const Route = createFileRoute("/api/webhooks/whatsapp")({
         try {
           payload = JSON.parse(rawBody || "{}");
         } catch {
-          lastLog = { at: new Date().toISOString(), status: "json_invalido" };
           return Response.json({ ok: false, error: "JSON invalido." }, { status: 400 });
         }
 
         const messages = extractMessages(payload);
+        console.log("WEBHOOK_EXTRACTED_COUNT:", messages.length, "KEYS:", Object.keys(payload));
         if (!messages.length) {
-          lastLog = { at: new Date().toISOString(), status: "evento_sem_texto", keys: Object.keys(payload) };
+          console.log("WEBHOOK_RAW_PREVIEW:", rawBody.slice(0, 400));
           return Response.json({ ok: true, processed: 0 });
         }
 
@@ -65,13 +51,14 @@ export const Route = createFileRoute("/api/webhooks/whatsapp")({
         for (const message of messages.slice(0, 5)) {
           try {
             const result = await handleInbound(base44, message);
+            console.log("WEBHOOK_SUCCESS:", JSON.stringify(result));
             results.push({ phone: message.phone, ...result });
           } catch (error) {
+            console.error("WEBHOOK_INBOUND_ERROR:", error?.message || error);
             results.push({ phone: message.phone, error: error?.message || "falha ao processar" });
           }
         }
 
-        lastLog = { at: new Date().toISOString(), status: "processado", results };
         return Response.json({ ok: true, processed: results.length, results });
       },
     },
