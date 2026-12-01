@@ -1,4 +1,3 @@
-```javascript
 export const gatewayModel = () => {
   throw new Error("AI gateway not configured.");
 };
