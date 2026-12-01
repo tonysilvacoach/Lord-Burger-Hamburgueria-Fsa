@@ -161,7 +161,7 @@ const buildSuperReply = async (base44, { config, products, zones, pastOrders, te
     "PEDIDOS RECENTES DO CLIENTE:\n" + ordersCtx,
     "CARDAPIO OFICIAL (use somente estes itens e valores):\n" + (menu || "indisponivel"),
     "ZONAS E TAXAS DE ENTREGA:\n" + zonesTxt,
-    "FLUXO DE VENDA: Faca UMA pergunta por vez: Lanche -> Observacoes -> Bebida/Porcao -> Entrega (rua, numero e bairro) ou Retirada -> Pagamento (Pix, Cartao ou Dinheiro/troco) -> Resumo com soma exata pedindo confirmacao.\nFECHAMENTO AUTOMATICO: Somente quando o cliente CONFIRMAR o resumo final, inclua na ultima linha:\n[FECHAR_PEDIDO:{\"items\":[{\"product_id\":\"ID\",\"name\":\"Nome\",\"quantity\":1,\"unit_price\":25.00,\"notes\":\"obs\"}],\"delivery_type\":\"delivery\",\"address_text\":\"Rua, num, Bairro\",\"district\":\"Bairro\",\"delivery_fee\":5.00,\"payment_method\":\"pix\",\"change_for\":0,\"note\":\"obs geral\",\"total\":30.00}]",
+    "FLUXO DE VENDA: Faca UMA pergunta por vez: Lanche -> Observacoes -> Bebida/Porcao -> Entrega (rua, numero e bairro) -> Pagamento (Pix, Cartao ou Dinheiro/troco) -> Resumo com soma exata pedindo confirmacao.\nFECHAMENTO AUTOMATICO: Somente quando o cliente CONFIRMAR o resumo final, inclua na ultima linha:\n[FECHAR_PEDIDO:{\"items\":[{\"product_id\":\"ID\",\"name\":\"Nome\",\"quantity\":1,\"unit_price\":25.00,\"notes\":\"obs\"}],\"delivery_type\":\"delivery\",\"address_text\":\"Rua, num, Bairro\",\"district\":\"Bairro\",\"delivery_fee\":5.00,\"payment_method\":\"pix\",\"change_for\":0,\"note\":\"obs geral\",\"total\":30.00}]",
     hist ? "HISTORICO:\n" + hist : "",
     "MENSAGEM DO CLIENTE: " + text
   ].filter(Boolean).join("\n\n");
@@ -217,13 +217,13 @@ const createOrderFromTag = async (db, { config, message, customerName, rawReply,
 
     const subtotalCents = items.reduce((sum, item) => sum + Math.round(item.total * 100), 0);
     const deliveryType = String(data.delivery_type || "delivery").toLowerCase();
-    if (!["delivery", "pickup"].includes(deliveryType)) throw new Error("Tipo de entrega inválido.");
+    if (deliveryType !== "delivery") throw new Error("A Lord Burger trabalha somente com entrega.");
+    if (config.order_delivery === false) throw new Error("A loja não está aceitando entregas no momento.");
 
     let deliveryFeeCents = 0;
     let matchedZone = null;
-    let address = { type: "pickup", street: "Retirada no balcão" };
-    if (deliveryType === "delivery") {
-      if (config.order_delivery === false) throw new Error("A loja não está aceitando entregas no momento.");
+    let address;
+    {
       const district = String(data.district || "").trim();
       const addressText = String(data.address_text || "").trim();
       if (!district || !addressText || addressText.length > 500) throw new Error("Endereço incompleto.");
@@ -244,9 +244,7 @@ const createOrderFromTag = async (db, { config, message, customerName, rawReply,
       address = { type: "delivery", full_address: addressText, district };
     }
 
-    const minimumOrder = moneyCents(deliveryType === "delivery"
-      ? (matchedZone?.min_order ?? config.min_order)
-      : config.min_order);
+    const minimumOrder = moneyCents(matchedZone?.min_order ?? config.min_order);
     if (minimumOrder !== null && minimumOrder > 0 && subtotalCents < minimumOrder) {
       throw new Error("Pedido abaixo do valor mínimo.");
     }
