@@ -65,7 +65,7 @@ export const extractMessages = (payload = {}) => {
     const lt = loc ? "[GPS: " + loc.degreesLatitude + "," + loc.degreesLongitude + "]" : "";
     const txt = n?.message?.conversation || n?.message?.extendedTextMessage?.text || n?.message?.imageMessage?.caption || lt || "";
     const ph = normalizePhone(String(n?.key?.remoteJid || "").split("@").at(0));
-    if (ph && String(txt).trim()) list.push({ provider: "evolution", phone: ph, rawFrom: ph, name: n?.pushName || "", text: String(txt).trim().slice(0, 1500), instance: payload?.instance || "" });
+    if (ph && String(txt).trim()) list.push({ provider: "evolution", phone: ph, rawFrom: ph, name: n?.pushName || "", text: String(txt).trim().slice(0, 1500), instance: payload?.instance || "", providerMessageId: String(n?.key?.id || "") });
     return list;
   }
   for (const entry of payload?.entry || []) {
@@ -139,7 +139,7 @@ const buildSuperReply = async (base44, { config, products, zones, pastOrders, te
   const activeZones = (zones || []).filter((z) => z.active !== false);
   const zonesTxt = activeZones.length
     ? activeZones.map((z) => "- " + z.name + " (Bairros: " + (z.neighborhoods || z.name) + "): Taxa R$ " + Number(z.fee || 0).toFixed(2) + (z.eta_max ? " (" + (z.eta_min || 30) + "-" + z.eta_max + " min)" : "")).join("\n")
-    : "Taxa padrao: " + (config.courier_default_fee ? "R$ " + Number(config.courier_default_fee).toFixed(2) : "R$ 5.00");
+    : "Nenhuma zona cadastrada. Para entrega em Formosa-GO, use a taxa padrao configurada no painel: R$ " + Number(config.courier_default_fee || 0).toFixed(2) + ".";
 
   const ordersCtx = (pastOrders || []).length
     ? pastOrders.slice(0, 3).map((o) => {
@@ -161,7 +161,7 @@ const buildSuperReply = async (base44, { config, products, zones, pastOrders, te
     "PEDIDOS RECENTES DO CLIENTE:\n" + ordersCtx,
     "CARDAPIO OFICIAL (use somente estes itens e valores):\n" + (menu || "indisponivel"),
     "ZONAS E TAXAS DE ENTREGA:\n" + zonesTxt,
-    "FLUXO DE VENDA: Faca UMA pergunta por vez: Lanche -> Observacoes -> Bebida/Porcao -> Entrega (rua, numero e bairro) ou Retirada -> Pagamento (Pix, Cartao ou Dinheiro/troco) -> Resumo com soma exata pedindo confirmacao.\nFECHAMENTO AUTOMATICO: Somente quando o cliente CONFIRMAR o resumo final, inclua na ultima linha:\n[FECHAR_PEDIDO:{\"items\":[{\"product_id\":\"ID\",\"name\":\"Nome\",\"quantity\":1,\"unit_price\":25.00,\"notes\":\"obs\"}],\"delivery_type\":\"delivery\",\"address_text\":\"Rua, num, Bairro\",\"district\":\"Bairro\",\"delivery_fee\":5.00,\"payment_method\":\"pix\",\"change_for\":0,\"note\":\"obs geral\",\"total\":30.00}]",
+    "FLUXO DE VENDA: Faca UMA pergunta por vez: Lanche -> Observacoes -> Bebida/Porcao -> Entrega (rua, numero e bairro) -> Pagamento (Pix, Cartao ou Dinheiro/troco) -> Resumo com soma exata pedindo confirmacao.\nFECHAMENTO AUTOMATICO: Somente quando o cliente CONFIRMAR o resumo final, inclua na ultima linha:\n[FECHAR_PEDIDO:{\"items\":[{\"product_id\":\"ID\",\"name\":\"Nome\",\"quantity\":1,\"unit_price\":25.00,\"notes\":\"obs\"}],\"delivery_type\":\"delivery\",\"address_text\":\"Rua, num, Bairro\",\"district\":\"Bairro\",\"delivery_fee\":5.00,\"payment_method\":\"pix\",\"change_for\":0,\"note\":\"obs geral\",\"total\":30.00}]",
     hist ? "HISTORICO:\n" + hist : "",
     "MENSAGEM DO CLIENTE: " + text
   ].filter(Boolean).join("\n\n");
@@ -170,43 +170,168 @@ const buildSuperReply = async (base44, { config, products, zones, pastOrders, te
   return typeof res === "string" ? res.trim() : String(res ?? "").trim();
 };
 
-const createOrderFromTag = async (db, { config, message, customerName, rawReply }) => {
+const moneyCents = (value) => {
+  const n = Number(value);
+  return Number.isFinite(n) && n >= 0 ? Math.round(n * 100) : null;
+};
+
+const normalizeText = (value = "") =>
+  String(value).normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim();
+
+const isExplicitOrderConfirmation = (inboundText, history = []) => {
+  const answer = normalizeText(inboundText);
+  const affirmative = /^(sim|s|confirmo|pode confirmar|pode fechar|pode finalizar|pode mandar|isso|correto|esta correto|tudo certo|fechado)([,.!? ]|$)/.test(answer);
+  if (!affirmative) return false;
+  const last = [...history].reverse().find((item) => item?.from === "vick");
+  if (!last?.text) return false;
+  const previous = normalizeText(last.text);
+  const askedToConfirm = /(confirma|confirmar|posso fechar|posso finalizar|posso enviar|esta correto|tudo certo)/.test(previous);
+  const containsOrderSummary = /total/.test(previous) && /r\$\s*\d/.test(previous);
+  return askedToConfirm && containsOrderSummary;
+};
+
+const createOrderFromTag = async (db, { config, message, customerName, rawReply, products = [], zones = [], allowFinalize = false }) => {
   const sendMenu = /\[ENVIAR_CARDAPIO\]/.test(rawReply);
   let cleanReply = rawReply.replace(/\[ENVIAR_CARDAPIO\]/g, "").trim();
   const match = cleanReply.match(/\[FECHAR_PEDIDO:(\{[\s\S]*\})\]/);
   if (!match) return { cleanReply, orderCreated: null, sendMenu };
-  cleanReply = cleanReply.replace(match, "").trim();
+  cleanReply = cleanReply.replace(match[0], "").trim();
   try {
-    const data = JSON.parse(match);
-    const recent = await db.entities.Order.list("-number", 1);
-    const nextNum = Number(recent?.at(0)?.number || 100) + 1;
-    const now = new Date().toISOString();
-    const order = await db.entities.Order.create({
-      number: nextNum,
-      restaurant_id: config.id || "",
-      channel: "whatsapp",
-      traffic_source: "whatsapp_vick",
-      status: "novo",
-      customer_name: customerName || message.name || "Cliente WhatsApp",
-      phone: message.phone,
-      placed_at: now,
-      items: Array.isArray(data.items) ? data.items : [],
-      delivery_fee: Number(data.delivery_fee || 0),
-      total: Number(data.total || 0),
-      payment_method: String(data.payment_method || "pix").toLowerCase(),
-      payment_status: "pendente",
-      change_for: Number(data.change_for || 0),
-      address: data.delivery_type === "pickup"
-        ? { type: "pickup", street: "Retirada no balcao" }
-        : { type: "delivery", full_address: data.address_text || "", district: data.district || "" },
-      note: String(data.note || ""),
+    const data = JSON.parse(match[1]);
+    if (!data || !Array.isArray(data.items) || data.items.length === 0 || data.items.length > 30) {
+      throw new Error("Itens do pedido inválidos.");
+    }
+
+    const catalog = new Map((products || []).map((p) => [String(p.id), p]));
+    const items = data.items.map((item) => {
+      const product = catalog.get(String(item.product_id || ""));
+      const quantity = Number(item.quantity);
+      if (!product || product.available === false || ["pausado", "esgotado"].includes(String(product.status || "").toLowerCase())) {
+        throw new Error("Produto indisponível ou inexistente.");
+      }
+      if (!Number.isInteger(quantity) || quantity < 1 || quantity > 20) {
+        throw new Error("Quantidade inválida.");
+      }
+      const base = moneyCents(product.price);
+      const promo = moneyCents(product.promo_price);
+      const unitCents = promo !== null && promo > 0 ? promo : base;
+      if (unitCents === null || unitCents <= 0) throw new Error("Preço do produto inválido.");
+      return {
+        product_id: String(product.id),
+        name: String(product.name),
+        quantity,
+        unit_price: unitCents / 100,
+        total: (unitCents * quantity) / 100,
+        notes: String(item.notes || "").slice(0, 500),
+      };
     });
-    return { cleanReply: cleanReply + "\n\nPedido #" + nextNum + " enviado para a cozinha! 👨‍🍳", orderCreated: order, sendMenu };
-  } catch (_) {
-    return { cleanReply, orderCreated: null, sendMenu };
+
+    const subtotalCents = items.reduce((sum, item) => sum + Math.round(item.total * 100), 0);
+    const deliveryType = String(data.delivery_type || "delivery").toLowerCase();
+    if (deliveryType !== "delivery") throw new Error("A Lord Burger trabalha somente com entrega.");
+    if (config.order_delivery === false) throw new Error("A loja não está aceitando entregas no momento.");
+
+    let deliveryFeeCents = 0;
+    let matchedZone = null;
+    let address;
+    {
+      const district = String(data.district || "").trim();
+      const addressText = String(data.address_text || "").trim();
+      if (!district || !addressText || addressText.length > 500) throw new Error("Endereço incompleto.");
+      const normalizedDistrict = normalizeText(district);
+      const allZones = Array.isArray(zones) ? zones : [];
+      const activeZones = allZones.filter((z) => z.active !== false);
+      if (allZones.length > 0 && activeZones.length === 0) {
+        throw new Error("A área de entrega está temporariamente indisponível.");
+      }
+      matchedZone = activeZones.find((z) => {
+        const names = [z.name, ...(String(z.neighborhoods || "").split(/[,;\n]/))];
+        return names.some((name) => {
+          const candidate = normalizeText(name);
+          return candidate && (candidate === normalizedDistrict || normalizedDistrict.includes(candidate));
+        });
+      }) || null;
+      if (allZones.length > 0 && !matchedZone) {
+        throw new Error("Bairro não identificado na área de entrega.");
+      }
+      const configuredFee = matchedZone ? matchedZone.fee : config.courier_default_fee;
+      const fee = moneyCents(configuredFee);
+      if (fee === null) throw new Error("Taxa de entrega padrão inválida. A loja precisa configurar a taxa no painel.");
+      const freeAbove = moneyCents(config.free_delivery_above);
+      deliveryFeeCents = freeAbove !== null && freeAbove > 0 && subtotalCents >= freeAbove ? 0 : fee;
+      address = { type: "delivery", full_address: addressText, district };
+    }
+
+    const minimumOrder = moneyCents(matchedZone?.min_order ?? config.min_order);
+    if (minimumOrder !== null && minimumOrder > 0 && subtotalCents < minimumOrder) {
+      throw new Error("Pedido abaixo do valor mínimo.");
+    }
+
+    const allowedPayments = [];
+    if (config.payment_pix !== false) allowedPayments.push("pix");
+    if (config.payment_card !== false) allowedPayments.push("cartao", "cartão");
+    if (config.payment_cash !== false) allowedPayments.push("dinheiro", "dinheiro/troco");
+    const paymentMethod = normalizeText(data.payment_method).replace("dinheiro troco", "dinheiro");
+    if (!allowedPayments.includes(paymentMethod)) throw new Error("Forma de pagamento indisponível.");
+    const changeFor = moneyCents(data.change_for || 0);
+    if (changeFor === null || (paymentMethod !== "dinheiro" && changeFor > 0)) throw new Error("Troco inválido.");
+
+    const totalCents = subtotalCents + deliveryFeeCents;
+    if (!allowFinalize) {
+      const money = (cents) => new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" }).format(cents / 100);
+      const itemSummary = items.map((item) => item.quantity + "x " + item.name).join(", ");
+      const paymentSummary = paymentMethod === "dinheiro" && changeFor > 0
+        ? "Pagamento em dinheiro, troco para " + money(changeFor)
+        : "Pagamento: " + paymentMethod;
+      return {
+        cleanReply: "Só confirmando: " + itemSummary + ". Entrega em " + address.district + ". " + paymentSummary + ". Total: " + money(totalCents) + ". Posso confirmar e enviar para a cozinha?",
+        orderCreated: null,
+        sendMenu,
+      };
+    }
+    const providerMessageId = String(message.providerMessageId || "").trim();
+    if (!providerMessageId) {
+      throw new Error("Não consegui identificar com segurança a mensagem de confirmação. Peça ao cliente para confirmar novamente.");
+    }
+    const now = new Date().toISOString();
+    const creation = await db.rpc("create_whatsapp_order_once", {
+      p_provider: String(message.provider || "unknown"),
+      p_provider_message_id: providerMessageId,
+      p_order: {
+        restaurant_id: config.id || "",
+        channel: "whatsapp",
+        traffic_source: "whatsapp_vick",
+        status: "novo",
+        customer_name: customerName || message.name || "Cliente WhatsApp",
+        phone: message.phone,
+        placed_at: now,
+        items,
+        delivery_fee: deliveryFeeCents / 100,
+        total: totalCents / 100,
+        payment_method: paymentMethod,
+        payment_status: "pendente",
+        change_for: changeFor / 100,
+        address,
+        note: String(data.note || "").slice(0, 1000),
+      },
+    });
+    const order = creation?.order || creation;
+    if (!order?.id || order.number == null) throw new Error("O banco não confirmou a criação do pedido.");
+    if (creation?.duplicate === true) {
+      return { cleanReply: "", orderCreated: order, sendMenu: false, duplicateOrder: true };
+    }
+    return { cleanReply: cleanReply + "\n\nPedido #" + order.number + " enviado para a cozinha! 👨‍🍳", orderCreated: order, sendMenu };
+  } catch (error) {
+    const reason = error?.message || "Não consegui validar o pedido.";
+    return {
+      cleanReply: (cleanReply ? cleanReply + "\n\n" : "") +
+        "Ainda não finalizei seu pedido porque preciso conferir alguns dados: " + reason +
+        " Pode me confirmar essas informações?",
+      orderCreated: null,
+      sendMenu,
+    };
   }
 };
-
 const sendMetaPayload = async (endpoint, mt, toPhone, payloadObj) => {
   return fetch(endpoint, {
     method: "POST",
@@ -290,11 +415,12 @@ export const handleInbound = async (base44, message) => {
   try {
 rawReply = await buildSuperReply(base44, { config, products, zones, pastOrders, text: inboundText, history, customerName: message.name || existing?.customer_name || "", customerPhone: message.phone });
 } catch (_) {}
-const { cleanReply, orderCreated, sendMenu } = rawReply ? await createOrderFromTag(db, { config, message, customerName: existing?.customer_name, rawReply }) : { cleanReply: "", orderCreated: null, sendMenu: false };
+const allowFinalize = isExplicitOrderConfirmation(inboundText, history);
+const { cleanReply, orderCreated, sendMenu, duplicateOrder } = rawReply ? await createOrderFromTag(db, { config, message, customerName: existing?.customer_name, rawReply, products, zones, allowFinalize }) : { cleanReply: "", orderCreated: null, sendMenu: false, duplicateOrder: false };
 const messages = [...history, { from: "cliente", text: inboundText, at: now, ...(message.provider === "meta" && message.providerMessageId ? { provider_message_id: message.providerMessageId } : {}) }, ...(cleanReply ? [{ from: "vick", text: cleanReply, at: new Date().toISOString() }] : [])].slice(-MAX_HISTORY);
 const funnelStatus = orderCreated || existing?.funnel_status === "convertido" ? "convertido" : cleanReply ? "em_atendimento" : existing?.funnel_status || "novo_lead";
-const payload = { restaurant_id: config.id || "", customer_phone: message.phone, customer_name: message.name || existing?.customer_name || "", funnel_status: funnelStatus, last_message: cleanReply || inboundText, messages, updated_at: now };
+const payload = { restaurant_id: config.id || "", customer_phone: message.phone, customer_name: message.name || existing?.customer_name || "", funnel_status: funnelStatus, last_message: cleanReply || inboundText, messages, order_id: orderCreated?.id || existing?.order_id || null, updated_at: now };
 const conv = existing ? await db.entities.WhatsAppConversation.update(existing.id, payload) : await db.entities.WhatsAppConversation.create(payload);
 const delivery = cleanReply ? await sendReply(message, cleanReply, { sendMenu, config }) : { sent: false, detail: "sem_resposta_ia" };
-return { conversation_id: conv.id, reply: cleanReply, order_id: orderCreated?.id || null, replied: delivery.sent, detail: delivery.detail };
+return { conversation_id: conv.id, reply: cleanReply, order_id: orderCreated?.id || null, replied: delivery.sent, duplicate: Boolean(duplicateOrder), detail: duplicateOrder ? "duplicate_order_suppressed" : delivery.detail };
 };
