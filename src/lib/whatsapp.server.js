@@ -65,7 +65,7 @@ export const extractMessages = (payload = {}) => {
     const lt = loc ? "[GPS: " + loc.degreesLatitude + "," + loc.degreesLongitude + "]" : "";
     const txt = n?.message?.conversation || n?.message?.extendedTextMessage?.text || n?.message?.imageMessage?.caption || lt || "";
     const ph = normalizePhone(String(n?.key?.remoteJid || "").split("@").at(0));
-    if (ph && String(txt).trim()) list.push({ provider: "evolution", phone: ph, rawFrom: ph, name: n?.pushName || "", text: String(txt).trim().slice(0, 1500), instance: payload?.instance || "" });
+    if (ph && String(txt).trim()) list.push({ provider: "evolution", phone: ph, rawFrom: ph, name: n?.pushName || "", text: String(txt).trim().slice(0, 1500), instance: payload?.instance || "", providerMessageId: String(n?.key?.id || "") });
     return list;
   }
   for (const entry of payload?.entry || []) {
@@ -285,28 +285,34 @@ const createOrderFromTag = async (db, { config, message, customerName, rawReply,
     if (changeFor === null || (paymentMethod !== "dinheiro" && changeFor > 0)) throw new Error("Troco inválido.");
 
     const totalCents = subtotalCents + deliveryFeeCents;
+    const providerMessageId = String(message.providerMessageId || "").trim();
+    if (!providerMessageId) {
+      throw new Error("Não consegui identificar com segurança a mensagem de confirmação. Peça ao cliente para confirmar novamente.");
+    }
     const now = new Date().toISOString();
-    const recent = await db.entities.Order.list("-number", 1);
-    const nextNum = Number(recent?.at(0)?.number || 100) + 1;
-    const order = await db.entities.Order.create({
-      number: nextNum,
-      restaurant_id: config.id || "",
-      channel: "whatsapp",
-      traffic_source: "whatsapp_vick",
-      status: "novo",
-      customer_name: customerName || message.name || "Cliente WhatsApp",
-      phone: message.phone,
-      placed_at: now,
-      items,
-      delivery_fee: deliveryFeeCents / 100,
-      total: totalCents / 100,
-      payment_method: paymentMethod,
-      payment_status: "pendente",
-      change_for: changeFor / 100,
-      address,
-      note: String(data.note || "").slice(0, 1000),
+    const order = await db.rpc("create_whatsapp_order_once", {
+      p_provider: String(message.provider || "unknown"),
+      p_provider_message_id: providerMessageId,
+      p_order: {
+        restaurant_id: config.id || "",
+        channel: "whatsapp",
+        traffic_source: "whatsapp_vick",
+        status: "novo",
+        customer_name: customerName || message.name || "Cliente WhatsApp",
+        phone: message.phone,
+        placed_at: now,
+        items,
+        delivery_fee: deliveryFeeCents / 100,
+        total: totalCents / 100,
+        payment_method: paymentMethod,
+        payment_status: "pendente",
+        change_for: changeFor / 100,
+        address,
+        note: String(data.note || "").slice(0, 1000),
+      },
     });
-    return { cleanReply: cleanReply + "\n\nPedido #" + nextNum + " enviado para a cozinha! 👨‍🍳", orderCreated: order, sendMenu };
+    if (!order?.id || order.number == null) throw new Error("O banco não confirmou a criação do pedido.");
+    return { cleanReply: cleanReply + "\n\nPedido #" + order.number + " enviado para a cozinha! 👨‍🍳", orderCreated: order, sendMenu };
   } catch (error) {
     const reason = error?.message || "Não consegui validar o pedido.";
     return {
@@ -405,7 +411,7 @@ const allowFinalize = isExplicitOrderConfirmation(inboundText, history);
 const { cleanReply, orderCreated, sendMenu } = rawReply ? await createOrderFromTag(db, { config, message, customerName: existing?.customer_name, rawReply, products, zones, allowFinalize }) : { cleanReply: "", orderCreated: null, sendMenu: false };
 const messages = [...history, { from: "cliente", text: inboundText, at: now, ...(message.provider === "meta" && message.providerMessageId ? { provider_message_id: message.providerMessageId } : {}) }, ...(cleanReply ? [{ from: "vick", text: cleanReply, at: new Date().toISOString() }] : [])].slice(-MAX_HISTORY);
 const funnelStatus = orderCreated || existing?.funnel_status === "convertido" ? "convertido" : cleanReply ? "em_atendimento" : existing?.funnel_status || "novo_lead";
-const payload = { restaurant_id: config.id || "", customer_phone: message.phone, customer_name: message.name || existing?.customer_name || "", funnel_status: funnelStatus, last_message: cleanReply || inboundText, messages, updated_at: now };
+const payload = { restaurant_id: config.id || "", customer_phone: message.phone, customer_name: message.name || existing?.customer_name || "", funnel_status: funnelStatus, last_message: cleanReply || inboundText, messages, order_id: orderCreated?.id || existing?.order_id || null, updated_at: now };
 const conv = existing ? await db.entities.WhatsAppConversation.update(existing.id, payload) : await db.entities.WhatsAppConversation.create(payload);
 const delivery = cleanReply ? await sendReply(message, cleanReply, { sendMenu, config }) : { sent: false, detail: "sem_resposta_ia" };
 return { conversation_id: conv.id, reply: cleanReply, order_id: orderCreated?.id || null, replied: delivery.sent, detail: delivery.detail };
