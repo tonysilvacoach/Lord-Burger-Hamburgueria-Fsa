@@ -220,6 +220,11 @@ const integrations = {
 const asServiceRole = {
   entities: serverEntities,
   integrations,
+  rpc: async (functionName, params = {}) => {
+    const { data, error } = await supabaseServer.rpc(functionName, params);
+    if (error) throw error;
+    return data;
+  },
   aiGateway: { connection: () => ({ baseURL: "", token: "", headers: {} }) },
 };
 
