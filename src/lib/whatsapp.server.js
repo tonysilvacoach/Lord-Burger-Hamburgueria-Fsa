@@ -220,13 +220,15 @@ const createOrderFromTag = async (db, { config, message, customerName, rawReply,
     if (!["delivery", "pickup"].includes(deliveryType)) throw new Error("Tipo de entrega inválido.");
 
     let deliveryFeeCents = 0;
+    let matchedZone = null;
     let address = { type: "pickup", street: "Retirada no balcão" };
     if (deliveryType === "delivery") {
+      if (config.order_delivery === false) throw new Error("A loja não está aceitando entregas no momento.");
       const district = String(data.district || "").trim();
       const addressText = String(data.address_text || "").trim();
       if (!district || !addressText || addressText.length > 500) throw new Error("Endereço incompleto.");
       const normalizedDistrict = normalizeText(district);
-      const zone = (zones || []).find((z) => {
+      matchedZone = (zones || []).find((z) => {
         if (z.active === false) return false;
         const names = [z.name, ...(String(z.neighborhoods || "").split(/[,;\\n]/))];
         return names.some((name) => {
@@ -234,8 +236,8 @@ const createOrderFromTag = async (db, { config, message, customerName, rawReply,
           return candidate && (candidate === normalizedDistrict || normalizedDistrict.includes(candidate));
         });
       });
-      if (!zone) throw new Error("Bairro não identificado na área de entrega.");
-      const fee = moneyCents(zone.fee);
+      if (!matchedZone) throw new Error("Bairro não identificado na área de entrega.");
+      const fee = moneyCents(matchedZone.fee);
       if (fee === null) throw new Error("Taxa de entrega inválida.");
       const freeAbove = moneyCents(config.free_delivery_above);
       deliveryFeeCents = freeAbove !== null && freeAbove > 0 && subtotalCents >= freeAbove ? 0 : fee;
