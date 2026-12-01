@@ -5,6 +5,7 @@ import { Save, Sparkles } from "lucide-react";
 import { toast } from "sonner";
 import { base44 } from "@/api/base44Client";
 import SectionCard from "@/components/common/SectionCard";
+import { Field, SelectInput, TextInput } from "@/components/common/FormControls";
 import AttendantChat from "@/components/ai/AttendantChat";
 import AtendimentoTabs from "@/components/atendimento/AtendimentoTabs";
 import AutoAttendanceCard from "@/components/atendimento/AutoAttendanceCard";
@@ -12,11 +13,9 @@ import WhatsAppConnectionCard from "@/components/atendimento/WhatsAppConnectionC
 import AttendantIdentityCard from "@/components/atendimento/AttendantIdentityCard";
 import PersonalityCard from "@/components/atendimento/PersonalityCard";
 import OrdersCard from "@/components/atendimento/OrdersCard";
+import RecoveryCard from "@/components/atendimento/RecoveryCard";
 import useStoreConfig from "@/lib/storeConfig";
 import { createAttendantVoice } from "@/lib/ai-fns";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
-import { Switch } from "@/components/ui/switch";
 
 export const Route = createFileRoute("/_authed/atendimento-ia")({ component: AiPage });
 
@@ -62,7 +61,6 @@ function AiPage() {
       inactive_days: String(config.inactive_days ?? 30),
     });
   }, [config]);
-
   const set = (key) => (event) => setForm((prev) => ({ ...prev, [key]: event.target.value }));
   const setValue = (key, value) => setForm((prev) => ({ ...prev, [key]: value }));
   const toggle = (key) => (value) => setForm((prev) => ({ ...prev, [key]: value }));
@@ -93,6 +91,7 @@ function AiPage() {
     });
     toast.success("Atendimento IA atualizado");
   };
+
   return (
     <div className="mx-auto max-w-[1380px] px-4 py-5 lg:px-6">
       <AtendimentoTabs />
@@ -109,72 +108,31 @@ function AiPage() {
               <OrdersCard form={form} toggle={toggle} />
 
               <SectionCard title="Envio do cardápio no WhatsApp" description="Escolha como a Vick envia o cardápio quando o cliente pedir">
-                <div className="space-y-3.5">
-                  <div className="space-y-1.5">
-                    <Label htmlFor="menu-send-mode">Formato de envio</Label>
-                    <select id="menu-send-mode" value={form.menu_send_mode} onChange={set("menu_send_mode")} className="h-10 w-full rounded-xl border border-border bg-white px-3 text-[12.5px] outline-none focus:border-primary/40">
-                      <option value="button">Botão clicável ("Abrir Cardápio")</option>
-                      <option value="link">Link direto na mensagem</option>
-                      <option value="pdf">Arquivo PDF do cardápio</option>
-                    </select>
-                  </div>
+                <div className="space-y-3">
+                  <Field label="Formato de envio">
+                    <SelectInput
+                      value={form.menu_send_mode}
+                      onChange={set("menu_send_mode")}
+                      options={[
+                        { value: "button", label: "Botão clicável (Abrir Cardápio)" },
+                        { value: "link", label: "Link direto na mensagem" },
+                        { value: "pdf", label: "Arquivo PDF do cardápio" },
+                      ]}
+                    />
+                  </Field>
                   {form.menu_send_mode === "pdf" ? (
-                    <div className="space-y-1.5">
-                      <Label htmlFor="menu-pdf-url">Link público do arquivo PDF</Label>
-                      <Input id="menu-pdf-url" value={form.menu_pdf_url} onChange={set("menu_pdf_url")} placeholder="https://.../cardapio-lord-burger.pdf" />
-                    </div>
+                    <Field label="Link público do arquivo PDF">
+                      <TextInput value={form.menu_pdf_url} onChange={set("menu_pdf_url")} placeholder="https://.../cardapio-lord-burger.pdf" />
+                    </Field>
                   ) : (
-                    <div className="space-y-1.5">
-                      <Label htmlFor="menu-link-url">Link do cardápio digital</Label>
-                      <Input id="menu-link-url" value={form.menu_link_url} onChange={set("menu_link_url")} placeholder="https://lordburger.com.br" />
-                    </div>
+                    <Field label="Link do cardápio digital">
+                      <TextInput value={form.menu_link_url} onChange={set("menu_link_url")} placeholder="https://lordburger.com.br" />
+                    </Field>
                   )}
                 </div>
               </SectionCard>
 
-              <SectionCard title="Automação de recuperação" description="Mensagens disparadas pelo robô sem intervenção">
-                <div className="space-y-3.5">
-                  <div className="rounded-xl border border-border px-3 py-2.5">
-                    <div className="flex items-center justify-between gap-3">
-                      <div className="pr-3">
-                        <p className="text-[12.5px] font-semibold text-slate-800">Recuperação automática de carrinho abandonado</p>
-                        <p className="text-[11px] text-slate-400">Se o cliente parar de responder, a IA retoma a conversa com um incentivo</p>
-                      </div>
-                      <Switch checked={form.cart_recovery} onCheckedChange={toggle("cart_recovery")} />
-                    </div>
-                    {form.cart_recovery && (
-                      <div className="mt-3 grid grid-cols-2 gap-3 border-t border-slate-100 pt-3">
-                        <div className="space-y-1.5">
-                          <Label htmlFor="recovery-minutes">Tempo de espera (min)</Label>
-                          <Input id="recovery-minutes" value={form.cart_recovery_minutes} onChange={set("cart_recovery_minutes")} inputMode="numeric" />
-                        </div>
-                        <div className="space-y-1.5">
-                          <Label htmlFor="recovery-discount">Desconto automático (%)</Label>
-                          <Input id="recovery-discount" value={form.cart_recovery_discount} onChange={set("cart_recovery_discount")} inputMode="decimal" />
-                        </div>
-                      </div>
-                    )}
-                  </div>
-
-                  <div className="rounded-xl border border-border px-3 py-2.5">
-                    <div className="flex items-center justify-between gap-3">
-                      <div className="pr-3">
-                        <p className="text-[12.5px] font-semibold text-slate-800">Disparo para clientes inativos há {form.inactive_days || 30} dias</p>
-                        <p className="text-[11px] text-slate-400">Envia uma mensagem com cupom para quem não pede há um tempo</p>
-                      </div>
-                      <Switch checked={form.inactive_blast} onCheckedChange={toggle("inactive_blast")} />
-                    </div>
-                    {form.inactive_blast && (
-                      <div className="mt-3 border-t border-slate-100 pt-3">
-                        <div className="space-y-1.5">
-                          <Label htmlFor="inactive-days">Dias sem pedido</Label>
-                          <Input id="inactive-days" value={form.inactive_days} onChange={set("inactive_days")} inputMode="numeric" />
-                        </div>
-                      </div>
-                    )}
-                  </div>
-                </div>
-              </SectionCard>
+              <RecoveryCard form={form} set={set} toggle={toggle} />
 
               <button type="submit" className="inline-flex h-10 w-full items-center justify-center gap-1.5 rounded-xl bg-primary text-[12.5px] font-bold text-primary-foreground shadow-sm shadow-orange-500/25 transition hover:bg-orange-600">
                 <Save className="h-3.5 w-3.5" />
