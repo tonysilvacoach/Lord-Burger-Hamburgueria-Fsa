@@ -52,6 +52,9 @@ function AiPage() {
       welcome_message: config.welcome_message || "",
       ai_instructions: config.ai_instructions || "",
       ai_auto_accept: Boolean(config.ai_auto_accept),
+      menu_send_mode: config.menu_send_mode || "button",
+      menu_link_url: config.menu_link_url || "https://lordburger.com.br",
+      menu_pdf_url: config.menu_pdf_url || "",
       cart_recovery: config.cart_recovery !== false,
       cart_recovery_minutes: String(config.cart_recovery_minutes ?? 20),
       cart_recovery_discount: String(config.cart_recovery_discount ?? 10),
@@ -111,11 +114,54 @@ function AiPage() {
 
               <WhatsAppConnectionCard form={form} set={set} save={save} />
 
-              <AttendantIdentityCard form={form} set={set} />
+              
 
               <PersonalityCard form={form} set={set} setValue={setValue} toggle={toggle} />
 
               <OrdersCard form={form} toggle={toggle} />
+
+              <SectionCard
+                title="Envio do cardápio no WhatsApp"
+                description="Escolha como a Vick envia o cardápio quando o cliente pedir"
+              >
+                <div className="space-y-3.5">
+                  <div className="space-y-1.5">
+                    <Label htmlFor="menu-send-mode">Formato de envio</Label>
+                    <select
+                      id="menu-send-mode"
+                      value={form.menu_send_mode}
+                      onChange={set("menu_send_mode")}
+                      className="h-10 w-full rounded-xl border border-border bg-white px-3 text-[12.5px] outline-none focus:border-primary/40"
+                    >
+                      <option value="button">Botão clicável ("Abrir Cardápio")</option>
+                      <option value="link">Link direto na mensagem</option>
+                      <option value="pdf">Arquivo PDF do cardápio</option>
+                    </select>
+                  </div>
+
+                  {form.menu_send_mode === "pdf" ? (
+                    <div className="space-y-1.5">
+                      <Label htmlFor="menu-pdf-url">Link público do arquivo PDF</Label>
+                      <Input
+                        id="menu-pdf-url"
+                        value={form.menu_pdf_url}
+                        onChange={set("menu_pdf_url")}
+                        placeholder="https://.../cardapio-lord-burger.pdf"
+                      />
+                    </div>
+                  ) : (
+                    <div className="space-y-1.5">
+                      <Label htmlFor="menu-link-url">Link do cardápio digital</Label>
+                      <Input
+                        id="menu-link-url"
+                        value={form.menu_link_url}
+                        onChange={set("menu_link_url")}
+                        placeholder="https://lordburger.com.br"
+                      />
+                    </div>
+                  )}
+                </div>
+              </SectionCard>
 
               <SectionCard title="Automação de recuperação" description="Mensagens disparadas pelo robô sem intervenção">
                 <div className="space-y-3.5">
@@ -168,45 +214,28 @@ function AiPage() {
                       </div>
                       <Switch checked={form.inactive_blast} onCheckedChange={toggle("inactive_blast")} />
                     </div>
+{form.inactive_blast && (
 
-                    {form.inactive_blast && (
-                      <div className="mt-3 border-t border-slate-100 pt-3">
-                        <div className="space-y-1.5">
-                          <Label htmlFor="inactive-days">Dias sem pedido</Label>
-                          <Input
-                            id="inactive-days"
-                            value={form.inactive_days}
-                            onChange={set("inactive_days")}
-                            inputMode="numeric"
-                          />
-                        </div>
-                      </div>
-                    )}
-                  </div>
-                </div>
-              </SectionCard>
+Dias sem pedido
+<Input
+id="inactive-days"
+value={form.inactive_days}
+onChange={set("inactive_days")}
+inputMode="numeric"
+/>
 
-              <button
-                type="submit"
-                className="inline-flex h-10 w-full items-center justify-center gap-1.5 rounded-xl bg-primary text-[12.5px] font-bold text-primary-foreground shadow-sm shadow-orange-500/25 transition hover:bg-orange-600"
-              >
-                <Save className="h-3.5 w-3.5" />
-                Salvar configurações
-              </button>
-            </form>
-          )}
-        </div>
 
-        <div className="space-y-3">
-          <div className="flex items-start gap-2 rounded-2xl border border-orange-200/70 bg-orange-50 px-4 py-3">
-            <Sparkles className="mt-0.5 h-4 w-4 shrink-0 text-orange-500" />
-            <p className="text-[12px] leading-relaxed text-orange-800">
-              Preview do WhatsApp: a IA responde usando o cardápio atual, o tom de voz e as instruções que você salvou.
-            </p>
-          </div>
-          <AttendantChat config={form || config} products={products} />
-        </div>
-      </div>
-    </div>
-  );
+)}
+
+
+Salvar configurações
+
+
+)}
+Preview do WhatsApp: a IA responde usando o cardápio atual, o tom de voz e as instruções que você salvou.
+<AttendantChat config={form || config} products={products} />
+
+
+
+);
 }
