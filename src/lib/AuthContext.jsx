@@ -17,12 +17,16 @@ export const authQuery = queryOptions({
         data: { session },
       } = await supabase.auth.getSession();
       if (!session?.user) return { user: null, error: null };
-      const { data: profile } = await supabase
+      const { data: profile, error } = await supabase
         .from("users")
         .select("*")
         .eq("id", session.user.id)
         .maybeSingle();
-      return { user: { id: session.user.id, email: session.user.email, role: profile?.role || "user", ...(profile || {}) }, error: null };
+      if (error) throw error;
+      if (!profile?.role) {
+        return { user: null, error: { type: "user_not_registered", message: "Usuário sem perfil autorizado." } };
+      }
+      return { user: { ...profile, id: session.user.id, email: session.user.email, role: profile.role }, error: null };
     } catch (err) {
       if (err?.status === 401 || err?.status === 403) return { user: null, error: null };
       throw err;
