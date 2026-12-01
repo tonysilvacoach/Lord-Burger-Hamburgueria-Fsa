@@ -82,7 +82,7 @@ export const extractMessages = (payload = {}) => {
         if (!ph || !String(txt).trim()) continue;
         const c = (val?.contacts || []).find((x) => x?.wa_id === m?.from);
         const waId = String(c?.wa_id || rawFrom).replace(/\D/g, "");
-        list.push({ provider: "meta", phone: ph, rawFrom: waId || ph, name: c?.profile?.name || "", text: String(txt).trim().slice(0, 1500), audioId, phoneNumberId: val?.metadata?.phone_number_id || "" });
+        list.push({ provider: "meta", phone: ph, rawFrom: waId || ph, name: c?.profile?.name || "", text: String(txt).trim().slice(0, 1500), audioId, phoneNumberId: val?.metadata?.phone_number_id || "", providerMessageId: String(m?.id || "") });
       }
     }
   }
@@ -283,12 +283,16 @@ export const handleInbound = async (base44, message) => {
   const found = await db.entities.WhatsAppConversation.filter({ customer_phone: message.phone });
   const existing = found?.at(0) || null;
   const history = Array.isArray(existing?.messages) ? existing.messages.slice(-MAX_HISTORY) : [];
+  // Meta retries webhook deliveries; skip a message ID already persisted in this conversation.
+  if (message.provider === "meta" && message.providerMessageId && history.some((item) => item?.provider_message_id === message.providerMessageId)) {
+    return { conversation_id: existing?.id || null, reply: "", order_id: null, replied: true, duplicate: true, detail: "meta_duplicate_ignored" };
+  }
   let rawReply = "";
   try {
 rawReply = await buildSuperReply(base44, { config, products, zones, pastOrders, text: inboundText, history, customerName: message.name || existing?.customer_name || "", customerPhone: message.phone });
 } catch (_) {}
 const { cleanReply, orderCreated, sendMenu } = rawReply ? await createOrderFromTag(db, { config, message, customerName: existing?.customer_name, rawReply }) : { cleanReply: "", orderCreated: null, sendMenu: false };
-const messages = [...history, { from: "cliente", text: inboundText, at: now }, ...(cleanReply ? [{ from: "vick", text: cleanReply, at: new Date().toISOString() }] : [])].slice(-MAX_HISTORY);
+const messages = [...history, { from: "cliente", text: inboundText, at: now, ...(message.provider === "meta" && message.providerMessageId ? { provider_message_id: message.providerMessageId } : {}) }, ...(cleanReply ? [{ from: "vick", text: cleanReply, at: new Date().toISOString() }] : [])].slice(-MAX_HISTORY);
 const funnelStatus = orderCreated || existing?.funnel_status === "convertido" ? "convertido" : cleanReply ? "em_atendimento" : existing?.funnel_status || "novo_lead";
 const payload = { restaurant_id: config.id || "", customer_phone: message.phone, customer_name: message.name || existing?.customer_name || "", funnel_status: funnelStatus, last_message: cleanReply || inboundText, messages, updated_at: now };
 const conv = existing ? await db.entities.WhatsAppConversation.update(existing.id, payload) : await db.entities.WhatsAppConversation.create(payload);
