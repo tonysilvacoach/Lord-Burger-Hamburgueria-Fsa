@@ -180,7 +180,7 @@ const normalizeText = (value = "") =>
 
 const isExplicitOrderConfirmation = (inboundText, history = []) => {
   const answer = normalizeText(inboundText);
-  const affirmative = /^(sim|s|confirmo|pode confirmar|pode fechar|pode finalizar|pode mandar|isso|correto|esta correto|tudo certo|fechado)([.! ]|$)/.test(answer);
+  const affirmative = /^(sim|s|confirmo|pode confirmar|pode fechar|pode finalizar|pode mandar|isso|correto|esta correto|tudo certo|fechado)([,.!? ]|$)/.test(answer);
   if (!affirmative) return false;
   const last = [...history].reverse().find((item) => item?.from === "vick");
   if (!last?.text) return false;
