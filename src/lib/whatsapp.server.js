@@ -170,17 +170,98 @@ const buildSuperReply = async (base44, { config, products, zones, pastOrders, te
   return typeof res === "string" ? res.trim() : String(res ?? "").trim();
 };
 
-const createOrderFromTag = async (db, { config, message, customerName, rawReply }) => {
-  const sendMenu = /\[ENVIAR_CARDAPIO\]/.test(rawReply);
-  let cleanReply = rawReply.replace(/\[ENVIAR_CARDAPIO\]/g, "").trim();
-  const match = cleanReply.match(/\[FECHAR_PEDIDO:(\{[\s\S]*\})\]/);
+const moneyCents = (value) => {
+  const n = Number(value);
+  return Number.isFinite(n) && n >= 0 ? Math.round(n * 100) : null;
+};
+
+const normalizeText = (value = "") =>
+  String(value).normalize("NFD").replace(/[\\u0300-\\u036f]/g, "").toLowerCase().trim();
+
+const createOrderFromTag = async (db, { config, message, customerName, rawReply, products = [], zones = [] }) => {
+  const sendMenu = /\\[ENVIAR_CARDAPIO\\]/.test(rawReply);
+  let cleanReply = rawReply.replace(/\\[ENVIAR_CARDAPIO\\]/g, "").trim();
+  const match = cleanReply.match(/\\[FECHAR_PEDIDO:(\\{[\\s\\S]*\\})\\]/);
   if (!match) return { cleanReply, orderCreated: null, sendMenu };
-  cleanReply = cleanReply.replace(match, "").trim();
+  cleanReply = cleanReply.replace(match[0], "").trim();
+
   try {
-    const data = JSON.parse(match);
+    const data = JSON.parse(match[1]);
+    if (!data || !Array.isArray(data.items) || data.items.length === 0 || data.items.length > 30) {
+      throw new Error("Itens do pedido inválidos.");
+    }
+
+    const catalog = new Map((products || []).map((p) => [String(p.id), p]));
+    const items = data.items.map((item) => {
+      const product = catalog.get(String(item.product_id || ""));
+      const quantity = Number(item.quantity);
+      if (!product || product.available === false || ["pausado", "esgotado"].includes(String(product.status || "").toLowerCase())) {
+        throw new Error("Produto indisponível ou inexistente.");
+      }
+      if (!Number.isInteger(quantity) || quantity < 1 || quantity > 20) {
+        throw new Error("Quantidade inválida.");
+      }
+      const base = moneyCents(product.price);
+      const promo = moneyCents(product.promo_price);
+      const unitCents = promo !== null && promo > 0 ? promo : base;
+      if (unitCents === null || unitCents <= 0) throw new Error("Preço do produto inválido.");
+      return {
+        product_id: String(product.id),
+        name: String(product.name),
+        quantity,
+        unit_price: unitCents / 100,
+        total: (unitCents * quantity) / 100,
+        notes: String(item.notes || "").slice(0, 500),
+      };
+    });
+
+    const subtotalCents = items.reduce((sum, item) => sum + Math.round(item.total * 100), 0);
+    const deliveryType = String(data.delivery_type || "delivery").toLowerCase();
+    if (!["delivery", "pickup"].includes(deliveryType)) throw new Error("Tipo de entrega inválido.");
+
+    let deliveryFeeCents = 0;
+    let address = { type: "pickup", street: "Retirada no balcão" };
+    if (deliveryType === "delivery") {
+      const district = String(data.district || "").trim();
+      const addressText = String(data.address_text || "").trim();
+      if (!district || !addressText || addressText.length > 500) throw new Error("Endereço incompleto.");
+      const normalizedDistrict = normalizeText(district);
+      const zone = (zones || []).find((z) => {
+        if (z.active === false) return false;
+        const names = [z.name, ...(String(z.neighborhoods || "").split(/[,;\\n]/))];
+        return names.some((name) => {
+          const candidate = normalizeText(name);
+          return candidate && (candidate === normalizedDistrict || normalizedDistrict.includes(candidate));
+        });
+      });
+      if (!zone) throw new Error("Bairro não identificado na área de entrega.");
+      const fee = moneyCents(zone.fee);
+      if (fee === null) throw new Error("Taxa de entrega inválida.");
+      const freeAbove = moneyCents(config.free_delivery_above);
+      deliveryFeeCents = freeAbove !== null && freeAbove > 0 && subtotalCents >= freeAbove ? 0 : fee;
+      address = { type: "delivery", full_address: addressText, district };
+    }
+
+    const minimumOrder = moneyCents(deliveryType === "delivery"
+      ? ((zones || []).find((z) => normalizeText(z.name) === normalizeText(data.district))?.min_order ?? config.min_order)
+      : config.min_order);
+    if (minimumOrder !== null && minimumOrder > 0 && subtotalCents < minimumOrder) {
+      throw new Error("Pedido abaixo do valor mínimo.");
+    }
+
+    const allowedPayments = [];
+    if (config.payment_pix !== false) allowedPayments.push("pix");
+    if (config.payment_card !== false) allowedPayments.push("cartao", "cartão");
+    if (config.payment_cash !== false) allowedPayments.push("dinheiro");
+    const paymentMethod = normalizeText(data.payment_method).replace("cartao", "cartao");
+    if (!allowedPayments.includes(paymentMethod)) throw new Error("Forma de pagamento indisponível.");
+    const changeFor = moneyCents(data.change_for || 0);
+    if (changeFor === null || (paymentMethod !== "dinheiro" && changeFor > 0)) throw new Error("Troco inválido.");
+
+    const totalCents = subtotalCents + deliveryFeeCents;
+    const now = new Date().toISOString();
     const recent = await db.entities.Order.list("-number", 1);
     const nextNum = Number(recent?.at(0)?.number || 100) + 1;
-    const now = new Date().toISOString();
     const order = await db.entities.Order.create({
       number: nextNum,
       restaurant_id: config.id || "",
@@ -190,23 +271,27 @@ const createOrderFromTag = async (db, { config, message, customerName, rawReply 
       customer_name: customerName || message.name || "Cliente WhatsApp",
       phone: message.phone,
       placed_at: now,
-      items: Array.isArray(data.items) ? data.items : [],
-      delivery_fee: Number(data.delivery_fee || 0),
-      total: Number(data.total || 0),
-      payment_method: String(data.payment_method || "pix").toLowerCase(),
+      items,
+      delivery_fee: deliveryFeeCents / 100,
+      total: totalCents / 100,
+      payment_method: paymentMethod,
       payment_status: "pendente",
-      change_for: Number(data.change_for || 0),
-      address: data.delivery_type === "pickup"
-        ? { type: "pickup", street: "Retirada no balcao" }
-        : { type: "delivery", full_address: data.address_text || "", district: data.district || "" },
-      note: String(data.note || ""),
+      change_for: changeFor / 100,
+      address,
+      note: String(data.note || "").slice(0, 1000),
     });
-    return { cleanReply: cleanReply + "\n\nPedido #" + nextNum + " enviado para a cozinha! 👨‍🍳", orderCreated: order, sendMenu };
-  } catch (_) {
-    return { cleanReply, orderCreated: null, sendMenu };
+    return { cleanReply: cleanReply + "\\n\\nPedido #" + nextNum + " enviado para a cozinha! 👨‍🍳", orderCreated: order, sendMenu };
+  } catch (error) {
+    const reason = error?.message || "Não consegui validar o pedido.";
+    return {
+      cleanReply: (cleanReply ? cleanReply + "\\n\\n" : "") +
+        "Ainda não finalizei seu pedido porque preciso conferir alguns dados: " + reason +
+        " Pode me confirmar essas informações?",
+      orderCreated: null,
+      sendMenu,
+    };
   }
 };
-
 const sendMetaPayload = async (endpoint, mt, toPhone, payloadObj) => {
   return fetch(endpoint, {
     method: "POST",
@@ -290,7 +375,7 @@ export const handleInbound = async (base44, message) => {
   try {
 rawReply = await buildSuperReply(base44, { config, products, zones, pastOrders, text: inboundText, history, customerName: message.name || existing?.customer_name || "", customerPhone: message.phone });
 } catch (_) {}
-const { cleanReply, orderCreated, sendMenu } = rawReply ? await createOrderFromTag(db, { config, message, customerName: existing?.customer_name, rawReply }) : { cleanReply: "", orderCreated: null, sendMenu: false };
+const { cleanReply, orderCreated, sendMenu } = rawReply ? await createOrderFromTag(db, { config, message, customerName: existing?.customer_name, rawReply, products, zones }) : { cleanReply: "", orderCreated: null, sendMenu: false };
 const messages = [...history, { from: "cliente", text: inboundText, at: now, ...(message.provider === "meta" && message.providerMessageId ? { provider_message_id: message.providerMessageId } : {}) }, ...(cleanReply ? [{ from: "vick", text: cleanReply, at: new Date().toISOString() }] : [])].slice(-MAX_HISTORY);
 const funnelStatus = orderCreated || existing?.funnel_status === "convertido" ? "convertido" : cleanReply ? "em_atendimento" : existing?.funnel_status || "novo_lead";
 const payload = { restaurant_id: config.id || "", customer_phone: message.phone, customer_name: message.name || existing?.customer_name || "", funnel_status: funnelStatus, last_message: cleanReply || inboundText, messages, updated_at: now };
