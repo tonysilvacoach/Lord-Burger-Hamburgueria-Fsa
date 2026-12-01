@@ -179,7 +179,7 @@ const normalizeText = (value = "") =>
   String(value).normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim();
 
 const createOrderFromTag = async (db, { config, message, customerName, rawReply, products = [], zones = [] }) => {
-  const sendMenu = /\\[ENVIAR_CARDAPIO\\]/.test(rawReply);
+  const sendMenu = /\[ENVIAR_CARDAPIO\]/.test(rawReply);
   let cleanReply = rawReply.replace(/\[ENVIAR_CARDAPIO\]/g, "").trim();
   const match = cleanReply.match(/\[FECHAR_PEDIDO:(\{[\s\S]*\})\]/);
   if (!match) return { cleanReply, orderCreated: null, sendMenu };
@@ -282,11 +282,11 @@ const createOrderFromTag = async (db, { config, message, customerName, rawReply,
       address,
       note: String(data.note || "").slice(0, 1000),
     });
-    return { cleanReply: cleanReply + "\\n\\nPedido #" + nextNum + " enviado para a cozinha! 👨‍🍳", orderCreated: order, sendMenu };
+    return { cleanReply: cleanReply + "\n\nPedido #" + nextNum + " enviado para a cozinha! 👨‍🍳", orderCreated: order, sendMenu };
   } catch (error) {
     const reason = error?.message || "Não consegui validar o pedido.";
     return {
-      cleanReply: (cleanReply ? cleanReply + "\\n\\n" : "") +
+      cleanReply: (cleanReply ? cleanReply + "\n\n" : "") +
         "Ainda não finalizei seu pedido porque preciso conferir alguns dados: " + reason +
         " Pode me confirmar essas informações?",
       orderCreated: null,
