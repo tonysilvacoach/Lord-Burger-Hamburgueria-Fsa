@@ -108,7 +108,7 @@ const transcribeAudioMeta = async (base44, audioId) => {
     const b64 = btoa(bin);
     const mime = metaJson.mime_type || "audio/ogg";
     const tr = await base44.asServiceRole.integrations.Core.InvokeLLM({
-      prompt: "Transcreva fielmente em portugues o que o cliente pediu neste audio de delivery de hamburgueria. Retorne apenas o texto falado, sem comentarios.",
+      prompt: "Transcreva fielmente em portugues o que o cliente pediu neste audio de delivery de hamburgueria. Retorne apenas o texto falado.",
       file_urls: ["data:" + mime + ";base64," + b64],
     });
     return typeof tr === "string" ? tr.trim() : "";
@@ -128,12 +128,11 @@ const shuffle = (arr, key = "") => {
   return a;
 };
 
-const buildSuperReply = async (base44, { config, products, zones, text, history, customerName, customerPhone }) => {
+const buildSuperReply = async (base44, { config, products, zones, pastOrders, text, history, customerName, customerPhone }) => {
   const valid = (products || []).filter((p) => p.available !== false && p.status !== "pausado" && p.status !== "esgotado").slice(0, 120);
   const menu = shuffle(valid, customerPhone + "-" + (history || []).length).map((p) => {
     const pr = Number(p.promo_price || 0) > 0 ? Number(p.promo_price).toFixed(2) : Number(p.price || 0).toFixed(2);
-    const opts = Array.isArray(p.option_groups) && p.option_groups.length ? " [Adicionais disponiveis]" : "";
-    return "- ID:" + p.id + " | " + p.name + " (R$ " + pr + ")" + opts + (p.description ? ": " + p.description : "");
+    return "- ID:" + p.id + " | " + p.name + " (R$ " + pr + ")" + (p.description ? ": " + p.description : "");
   }).join("\n");
 
   const activeZones = (zones || []).filter((z) => z.active !== false);
@@ -141,17 +140,28 @@ const buildSuperReply = async (base44, { config, products, zones, text, history,
     ? activeZones.map((z) => "- " + z.name + " (Bairros: " + (z.neighborhoods || z.name) + "): Taxa R$ " + Number(z.fee || 0).toFixed(2) + (z.eta_max ? " (" + (z.eta_min || 30) + "-" + z.eta_max + " min)" : "")).join("\n")
     : "Taxa padrao: " + (config.courier_default_fee ? "R$ " + Number(config.courier_default_fee).toFixed(2) : "R$ 5.00");
 
+  const ordersCtx = (pastOrders || []).length
+    ? pastOrders.slice(0, 3).map((o) => {
+        const addr = o.address?.full_address || o.address?.street || "";
+        const its = Array.isArray(o.items) ? o.items.map((i) => i.quantity + "x " + i.name).join(", ") : "";
+        return "- Pedido #" + o.number + " | Status: " + o.status + " | Itens: " + its + (addr ? " | Endereco: " + addr : "");
+      }).join("\n")
+    : "Primeiro pedido deste cliente.";
+
   const hist = (history || []).slice(-24).map((h) => (h.from === "cliente" ? "Cliente: " : "Vick: ") + h.text).join("\n");
   const ai = config.ai_name || "Vick";
   const prompt = [
-    "Voce e " + ai + ", uma MULHER, especialista em atendimento e vendas do delivery " + (config.store_name || "Lord Burger") + " em Formosa-GO.",
-    "IDENTIDADE FEMININA OBRIGATORIA: Voce e do genero FEMININO. Nunca use palavras no masculino para se referir a si mesma (nunca diga 'obrigado', 'pronto', 'a disposicao' sem contexto feminino — diga sempre 'obrigada', 'prontinha', 'estou a sua disposicao', 'fico feliz em ajudar').",
-    "Cliente: " + (customerName || "Cliente") + ". Tom: " + (config.ai_tone || "simpatica, agil e vendedora consultiva") + ".",
-    config.ai_instructions ? "Instrucoes da loja: " + config.ai_instructions : "",
+    "Voce e " + ai + ", 26 anos, atendente MULHER e especialista em experiencia do cliente da " + (config.store_name || "Lord Burger") + " em Formosa-GO.",
+    "IDENTIDADE FEMININA E NATURALIDADE: Fale SEMPRE no feminino ('obrigada', 'prontinha', 'fico feliz em ajudar'). Escreva mensagens curtas (2 a 4 linhas), como uma pessoa real digita no WhatsApp. NUNCA use frases roboticas ('Como posso ajudar?', 'Estou a sua disposicao', listas com asteriscos). Maximo 1 emoji por mensagem.",
+    "LEITURA EMOCIONAL E EMPATIA: 1) Cliente com pressa: seja direta e agil. 2) Cliente indeciso: sugira 1 ou 2 lanches descrevendo o sabor. 3) Reclamacao ou atraso: acolha primeiro com empatia real ('Poxa, sinto muito por isso, vou verificar agora pra voce'), consulte os PEDIDOS RECENTES DO CLIENTE abaixo para informar o status real e acalmar o cliente.",
+    "MEMORIA ATIVA: Nunca pergunte o que o cliente ja respondeu. Se ele ja tiver endereco nos pedidos recentes, pergunte se deseja entregar no mesmo endereco.",
+    "Cliente: " + (customerName || "Cliente") + ". Tom da loja: " + (config.ai_tone || "simpatica, agil e vendedora consultiva") + ".",
+    config.ai_instructions ? "Instrucoes extras da loja: " + config.ai_instructions : "",
+    "PEDIDOS RECENTES DO CLIENTE:\n" + ordersCtx,
     "CARDAPIO OFICIAL (use somente estes itens e valores):\n" + (menu || "indisponivel"),
     "ZONAS E TAXAS DE ENTREGA:\n" + zonesTxt,
-    "REGRAS DE OURO:\n1) Faca UMA pergunta por vez em 2 a 4 linhas curtas (sem markdown, max 1 emoji).\n2) Venda consultiva: se o cliente pediu lanche sem bebida/batata, sugira uma combinacao variada sem repetir sugestoes anteriores.\n3) Ordem do pedido: Lanche -> Observacoes -> Bebida/Porcao -> Entrega (peca rua, numero e bairro para calcular taxa exata) ou Retirada -> Pagamento (Pix, Cartao ou Dinheiro e troco) -> Resumo detalhado com soma exata pedindo confirmacao.\n4) FECHAMENTO AUTOMATICO: Somente quando o cliente CONFIRMAR o resumo final (ex: 'pode fechar', 'confirmado', 'manda', 'ok fecha'), inclua na ultima linha da sua resposta a tag exata:\n[FECHAR_PEDIDO:{\"items\":[{\"product_id\":\"ID\",\"name\":\"Nome\",\"quantity\":1,\"unit_price\":25.00,\"notes\":\"obs\"}],\"delivery_type\":\"delivery\",\"address_text\":\"Rua, num, Bairro\",\"district\":\"Bairro\",\"delivery_fee\":5.00,\"payment_method\":\"pix\",\"change_for\":0,\"note\":\"obs geral\",\"total\":30.00}]",
-    hist ? "HISTORICO:\n" + hist : "",
+    "FLUXO DE VENDA: Faca UMA pergunta por vez: Lanche -> Observacoes -> Bebida/Porcao (venda consultiva variada) -> Entrega (rua, numero e bairro) ou Retirada -> Pagamento (Pix, Cartao ou Dinheiro/troco) -> Resumo com soma exata pedindo confirmacao.\nFECHAMENTO AUTOMATICO: Somente quando o cliente CONFIRMAR o resumo final, inclua na ultima linha:\n[FECHAR_PEDIDO:{\"items\":[{\"product_id\":\"ID\",\"name\":\"Nome\",\"quantity\":1,\"unit_price\":25.00,\"notes\":\"obs\"}],\"delivery_type\":\"delivery\",\"address_text\":\"Rua, num, Bairro\",\"district\":\"Bairro\",\"delivery_fee\":5.00,\"payment_method\":\"pix\",\"change_for\":0,\"note\":\"obs geral\",\"total\":30.00}]",
+    hist ? "HISTORICO DA CONVERSA:\n" + hist : "",
     "MENSAGEM DO CLIENTE: " + text
   ].filter(Boolean).join("\n\n");
 
@@ -162,9 +172,9 @@ const buildSuperReply = async (base44, { config, products, zones, text, history,
 const createOrderFromTag = async (db, { config, message, customerName, rawReply }) => {
   const match = rawReply.match(/\[FECHAR_PEDIDO:(\{[\s\S]*\})\]/);
   if (!match) return { cleanReply: rawReply, orderCreated: null };
-  const cleanReply = rawReply.replace(match[0], "").trim();
+  const cleanReply = rawReply.replace(match, "").trim();
   try {
-    const data = JSON.parse(match[1]);
+    const data = JSON.parse(match);
     const recent = await db.entities.Order.list("-number", 1);
     const nextNum = Number(recent?.at(0)?.number || 100) + 1;
     const now = new Date().toISOString();
@@ -230,10 +240,11 @@ export const handleInbound = async (base44, message) => {
     const transcribed = await transcribeAudioMeta(base44, message.audioId);
     inboundText = transcribed ? "[Audio]: " + transcribed : "Cliente enviou um audio que nao foi possivel ouvir claramente; peca gentilmente para escrever.";
   }
-  const [configs, products, zones] = await Promise.all([
+  const [configs, products, zones, pastOrders] = await Promise.all([
     db.entities.StoreConfig.list("-created_date", 1),
     db.entities.Product.list("name", 200),
     db.entities.DeliveryZone.list("name", 100).catch(() => []),
+    db.entities.Order.filter({ phone: message.phone }, "-created_date", 5).catch(() => []),
   ]);
   const config = configs?.at(0) || {};
   const now = new Date().toISOString();
@@ -242,13 +253,13 @@ export const handleInbound = async (base44, message) => {
   const history = Array.isArray(existing?.messages) ? existing.messages.slice(-MAX_HISTORY) : [];
   let rawReply = "";
   try {
-    rawReply = await buildSuperReply(base44, { config, products, zones, text: inboundText, history, customerName: message.name || existing?.customer_name || "", customerPhone: message.phone });
+    rawReply = await buildSuperReply(base44, { config, products, zones, pastOrders, text: inboundText, history, customerName: message.name || existing?.customer_name || "", customerPhone: message.phone });
   } catch (_) {}
   const { cleanReply, orderCreated } = rawReply ? await createOrderFromTag(db, { config, message, customerName: existing?.customer_name, rawReply }) : { cleanReply: "", orderCreated: null };
   const messages = [...history, { from: "cliente", text: inboundText, at: now }, ...(cleanReply ? [{ from: "vick", text: cleanReply, at: new Date().toISOString() }] : [])].slice(-MAX_HISTORY);
   const funnelStatus = orderCreated || existing?.funnel_status === "convertido" ? "convertido" : cleanReply ? "em_atendimento" : existing?.funnel_status || "novo_lead";
-  const payload = { restaurant_id: config.id || "", customer_phone: message.phone, customer_name: message.name || existing?.customer_name || "", funnel_status: funnelStatus, last_message: cleanReply || inboundText, messages, updated_at: now };
-  const conv = existing ? await db.entities.WhatsAppConversation.update(existing.id, payload) : await db.entities.WhatsAppConversation.create(payload);
-  const delivery = cleanReply ? await sendReply(message, cleanReply) : { sent: false, detail: "sem_resposta_ia" };
-  return { conversation_id: conv.id, reply: cleanReply, order_id: orderCreated?.id || null, replied: delivery.sent, detail: delivery.detail };
+const payload = { restaurant_id: config.id || "", customer_phone: message.phone, customer_name: message.name || existing?.customer_name || "", funnel_status: funnelStatus, last_message: cleanReply || inboundText, messages, updated_at: now };
+const conv = existing ? await db.entities.WhatsAppConversation.update(existing.id, payload) : await db.entities.WhatsAppConversation.create(payload);
+const delivery = cleanReply ? await sendReply(message, cleanReply) : { sent: false, detail: "sem_resposta_ia" };
+return { conversation_id: conv.id, reply: cleanReply, order_id: orderCreated?.id || null, replied: delivery.sent, detail: delivery.detail };
 };
