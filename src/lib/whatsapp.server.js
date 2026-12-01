@@ -176,12 +176,12 @@ const moneyCents = (value) => {
 };
 
 const normalizeText = (value = "") =>
-  String(value).normalize("NFD").replace(/[\\u0300-\\u036f]/g, "").toLowerCase().trim();
+  String(value).normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim();
 
 const createOrderFromTag = async (db, { config, message, customerName, rawReply, products = [], zones = [] }) => {
   const sendMenu = /\\[ENVIAR_CARDAPIO\\]/.test(rawReply);
-  let cleanReply = rawReply.replace(/\\[ENVIAR_CARDAPIO\\]/g, "").trim();
-  const match = cleanReply.match(/\\[FECHAR_PEDIDO:(\\{[\\s\\S]*\\})\\]/);
+  let cleanReply = rawReply.replace(/\[ENVIAR_CARDAPIO\]/g, "").trim();
+  const match = cleanReply.match(/\[FECHAR_PEDIDO:(\{[\s\S]*\})\]/);
   if (!match) return { cleanReply, orderCreated: null, sendMenu };
   cleanReply = cleanReply.replace(match[0], "").trim();
 
@@ -230,7 +230,7 @@ const createOrderFromTag = async (db, { config, message, customerName, rawReply,
       const normalizedDistrict = normalizeText(district);
       matchedZone = (zones || []).find((z) => {
         if (z.active === false) return false;
-        const names = [z.name, ...(String(z.neighborhoods || "").split(/[,;\\n]/))];
+        const names = [z.name, ...(String(z.neighborhoods || "").split(/[,;\n]/))];
         return names.some((name) => {
           const candidate = normalizeText(name);
           return candidate && (candidate === normalizedDistrict || normalizedDistrict.includes(candidate));
@@ -245,7 +245,7 @@ const createOrderFromTag = async (db, { config, message, customerName, rawReply,
     }
 
     const minimumOrder = moneyCents(deliveryType === "delivery"
-      ? ((zones || []).find((z) => normalizeText(z.name) === normalizeText(data.district))?.min_order ?? config.min_order)
+      ? (matchedZone?.min_order ?? config.min_order)
       : config.min_order);
     if (minimumOrder !== null && minimumOrder > 0 && subtotalCents < minimumOrder) {
       throw new Error("Pedido abaixo do valor mínimo.");
