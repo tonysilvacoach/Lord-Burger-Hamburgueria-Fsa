@@ -178,12 +178,31 @@ const moneyCents = (value) => {
 const normalizeText = (value = "") =>
   String(value).normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim();
 
-const createOrderFromTag = async (db, { config, message, customerName, rawReply, products = [], zones = [] }) => {
+const isExplicitOrderConfirmation = (inboundText, history = []) => {
+  const answer = normalizeText(inboundText);
+  const affirmative = /^(sim|s|confirmo|pode confirmar|pode fechar|pode finalizar|pode mandar|isso|correto|esta correto|tudo certo|fechado)([.! ]|$)/.test(answer);
+  if (!affirmative) return false;
+  const last = [...history].reverse().find((item) => item?.from === "vick");
+  if (!last?.text) return false;
+  const previous = normalizeText(last.text);
+  const askedToConfirm = /(confirma|confirmar|posso fechar|posso finalizar|posso enviar|esta correto|tudo certo)/.test(previous);
+  const containsOrderSummary = /total/.test(previous) && /r\$\s*\d/.test(previous);
+  return askedToConfirm && containsOrderSummary;
+};
+
+const createOrderFromTag = async (db, { config, message, customerName, rawReply, products = [], zones = [], allowFinalize = false }) => {
   const sendMenu = /\[ENVIAR_CARDAPIO\]/.test(rawReply);
   let cleanReply = rawReply.replace(/\[ENVIAR_CARDAPIO\]/g, "").trim();
   const match = cleanReply.match(/\[FECHAR_PEDIDO:(\{[\s\S]*\})\]/);
   if (!match) return { cleanReply, orderCreated: null, sendMenu };
   cleanReply = cleanReply.replace(match[0], "").trim();
+  if (!allowFinalize) {
+    return {
+      cleanReply: "Para evitar qualquer erro, vou confirmar o resumo do pedido antes de enviá-lo. Pode conferir os itens e o valor total e me confirmar?",
+      orderCreated: null,
+      sendMenu,
+    };
+  }
 
   try {
     const data = JSON.parse(match[1]);
@@ -228,17 +247,24 @@ const createOrderFromTag = async (db, { config, message, customerName, rawReply,
       const addressText = String(data.address_text || "").trim();
       if (!district || !addressText || addressText.length > 500) throw new Error("Endereço incompleto.");
       const normalizedDistrict = normalizeText(district);
-      matchedZone = (zones || []).find((z) => {
-        if (z.active === false) return false;
+      const allZones = Array.isArray(zones) ? zones : [];
+      const activeZones = allZones.filter((z) => z.active !== false);
+      if (allZones.length > 0 && activeZones.length === 0) {
+        throw new Error("A área de entrega está temporariamente indisponível.");
+      }
+      matchedZone = activeZones.find((z) => {
         const names = [z.name, ...(String(z.neighborhoods || "").split(/[,;\n]/))];
         return names.some((name) => {
           const candidate = normalizeText(name);
           return candidate && (candidate === normalizedDistrict || normalizedDistrict.includes(candidate));
         });
-      });
-      if (!matchedZone) throw new Error("Bairro não identificado na área de entrega.");
-      const fee = moneyCents(matchedZone.fee);
-      if (fee === null) throw new Error("Taxa de entrega inválida.");
+      }) || null;
+      if (allZones.length > 0 && !matchedZone) {
+        throw new Error("Bairro não identificado na área de entrega.");
+      }
+      const configuredFee = matchedZone ? matchedZone.fee : config.courier_default_fee;
+      const fee = moneyCents(configuredFee);
+      if (fee === null) throw new Error("Taxa de entrega padrão inválida. A loja precisa configurar a taxa no painel.");
       const freeAbove = moneyCents(config.free_delivery_above);
       deliveryFeeCents = freeAbove !== null && freeAbove > 0 && subtotalCents >= freeAbove ? 0 : fee;
       address = { type: "delivery", full_address: addressText, district };
@@ -375,7 +401,8 @@ export const handleInbound = async (base44, message) => {
   try {
 rawReply = await buildSuperReply(base44, { config, products, zones, pastOrders, text: inboundText, history, customerName: message.name || existing?.customer_name || "", customerPhone: message.phone });
 } catch (_) {}
-const { cleanReply, orderCreated, sendMenu } = rawReply ? await createOrderFromTag(db, { config, message, customerName: existing?.customer_name, rawReply, products, zones }) : { cleanReply: "", orderCreated: null, sendMenu: false };
+const allowFinalize = isExplicitOrderConfirmation(inboundText, history);
+const { cleanReply, orderCreated, sendMenu } = rawReply ? await createOrderFromTag(db, { config, message, customerName: existing?.customer_name, rawReply, products, zones, allowFinalize }) : { cleanReply: "", orderCreated: null, sendMenu: false };
 const messages = [...history, { from: "cliente", text: inboundText, at: now, ...(message.provider === "meta" && message.providerMessageId ? { provider_message_id: message.providerMessageId } : {}) }, ...(cleanReply ? [{ from: "vick", text: cleanReply, at: new Date().toISOString() }] : [])].slice(-MAX_HISTORY);
 const funnelStatus = orderCreated || existing?.funnel_status === "convertido" ? "convertido" : cleanReply ? "em_atendimento" : existing?.funnel_status || "novo_lead";
 const payload = { restaurant_id: config.id || "", customer_phone: message.phone, customer_name: message.name || existing?.customer_name || "", funnel_status: funnelStatus, last_message: cleanReply || inboundText, messages, updated_at: now };
