@@ -65,7 +65,16 @@ export const extractMessages = (payload = {}) => {
     const lt = loc ? "[GPS: " + loc.degreesLatitude + "," + loc.degreesLongitude + "]" : "";
     const txt = n?.message?.conversation || n?.message?.extendedTextMessage?.text || n?.message?.imageMessage?.caption || lt || "";
     const ph = normalizePhone(String(n?.key?.remoteJid || "").split("@").at(0));
-    if (ph && String(txt).trim()) list.push({ provider: "evolution", phone: ph, rawFrom: ph, name: n?.pushName || "", text: String(txt).trim().slice(0, 1500), instance: payload?.instance || "" });
+    if (ph && String(txt).trim()) {
+      list.push({
+        provider: "evolution",
+        phone: ph,
+        rawFrom: ph,
+        name: n?.pushName || "",
+        text: String(txt).trim().slice(0, 1500),
+        instance: payload?.instance || "",
+      });
+    }
     return list;
   }
   for (const entry of payload?.entry || []) {
@@ -80,7 +89,14 @@ export const extractMessages = (payload = {}) => {
         if (!ph || !String(txt).trim()) continue;
         const c = (val?.contacts || []).find((x) => x?.wa_id === m?.from);
         const waId = String(c?.wa_id || rawFrom).replace(/\D/g, "");
-        list.push({ provider: "meta", phone: ph, rawFrom: waId || ph, name: c?.profile?.name || "", text: String(txt).trim().slice(0, 1500), phoneNumberId: val?.metadata?.phone_number_id || "" });
+        list.push({
+          provider: "meta",
+          phone: ph,
+          rawFrom: waId || ph,
+          name: c?.profile?.name || "",
+          text: String(txt).trim().slice(0, 1500),
+          phoneNumberId: val?.metadata?.phone_number_id || "",
+        });
       }
     }
   }
@@ -94,18 +110,27 @@ const shuffle = (arr, key = "") => {
   for (let i = a.length - 1; i > 0; i--) {
     s = (s * 1664525 + 1013904223) >>> 0;
     const j = s % (i + 1);
-    const t = a[i]; a[i] = a[j]; a[j] = t;
+    const t = a[i];
+    a[i] = a[j];
+    a[j] = t;
   }
   return a;
 };
 
 const buildReply = async (base44, { config, products, text, history, customerName, customerPhone }) => {
-  const valid = (products || []).filter((p) => p.available !== false && p.status !== "pausado" && p.status !== "esgotado").slice(0, 120);
-  const menu = shuffle(valid, customerPhone + "-" + (history || []).length).map((p) => {
-    const pr = Number(p.promo_price || 0) > 0 ? Number(p.promo_price).toFixed(2) : Number(p.price || 0).toFixed(2);
-    return "- " + p.name + " (R$ " + pr + ")" + (p.description ? ": " + p.description : "");
-  }).join("\n");
-  const hist = (history || []).slice(-24).map((h) => (h.from === "cliente" ? "Cliente: " : "Vick: ") + h.text).join("\n");
+  const valid = (products || [])
+    .filter((p) => p.available !== false && p.status !== "pausado" && p.status !== "esgotado")
+    .slice(0, 120);
+  const menu = shuffle(valid, customerPhone + "-" + (history || []).length)
+    .map((p) => {
+      const pr = Number(p.promo_price || 0) > 0 ? Number(p.promo_price).toFixed(2) : Number(p.price || 0).toFixed(2);
+      return "- " + p.name + " (R$ " + pr + ")" + (p.description ? ": " + p.description : "");
+    })
+    .join("\n");
+  const hist = (history || [])
+    .slice(-24)
+    .map((h) => (h.from === "cliente" ? "Cliente: " : "Vick: ") + h.text)
+    .join("\n");
   const ai = config.ai_name || "Vick";
   const prompt = [
     "Voce e " + ai + ", atendente humana do delivery " + (config.store_name || "Lord Burger") + " em Formosa-GO.",
@@ -115,8 +140,10 @@ const buildReply = async (base44, { config, products, text, history, customerNam
     "CARDAPIO OFICIAL (use somente estes itens e valores):\n" + (menu || "indisponivel"),
     "REGRAS: 1) Faca UMA pergunta por vez em 2 a 4 linhas curtas (sem markdown, max 1 emoji). 2) Varie sugestoes sem repetir itens ja oferecidos no historico. 3) Siga a ordem: escolha do lanche -> observacoes -> bebida ou porcao variada -> entrega ou retirada (peca endereco ou GPS) -> pagamento (Pix, Cartao ou Dinheiro e troco) -> resumo com soma exata.",
     hist ? "HISTORICO:\n" + hist : "",
-    "MENSAGEM DO CLIENTE: " + text
-  ].filter(Boolean).join("\n\n");
+    "MENSAGEM DO CLIENTE: " + text,
+  ]
+    .filter(Boolean)
+    .join("\n\n");
   const res = await base44.asServiceRole.integrations.Core.InvokeLLM({ prompt });
   return typeof res === "string" ? res.trim() : String(res ?? "").trim();
 };
@@ -128,42 +155,104 @@ const sendReply = async (msg, text) => {
     const k = secrets.get("EVOLUTION_API_KEY");
     const inst = secrets.get("EVOLUTION_INSTANCE") || msg.instance;
     if (msg.provider === "evolution" && u && k && inst) {
-      const r = await fetch(String(u).replace(/\/$/, "") + "/message/sendText/" + encodeURIComponent(inst), { method: "POST", headers: { "Content-Type": "application/json", apikey: k }, body: JSON.stringify({ number: msg.phone, text }) });
+      const r = await fetch(
+        String(u).replace(/\/$/, "") + "/message/sendText/" + encodeURIComponent(inst),
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json", apikey: k },
+          body: JSON.stringify({ number: msg.phone, text }),
+        }
+      );
       return { sent: r.ok, detail: r.ok ? "ok" : "evo_" + r.status };
     }
+
     const mt = secrets.get("META_WHATSAPP_TOKEN");
     if (msg.provider === "meta" && mt && msg.phoneNumberId) {
-      const endpoint = ["https:", "", ["graph", "facebook", "com"].join("."), "v21.0", encodeURIComponent(msg.phoneNumberId), "messages"].join("/");
+      const endpoint = `https://graph.facebook.com/v21.0/${encodeURIComponent(msg.phoneNumberId)}/messages`;
       const candidates = new Set();
-      if (msg.phone.startsWith("55") && msg.phone.length === 12) candidates.add(msg.phone.slice(0, 4) + "9" + msg.phone.slice(4));
+
       if (msg.rawFrom) candidates.add(msg.rawFrom);
-      candidates.add(msg.phone);
-      if (msg.phone.startsWith("55") && msg.phone.length === 13 && msg.phone.charAt(4) === "9") candidates.add(msg.phone.slice(0, 4) + msg.phone.slice(5));
+      if (msg.phone) candidates.add(msg.phone);
+
+      const baseNum = msg.rawFrom || msg.phone || "";
+      if (baseNum.startsWith("55") && baseNum.length === 12) {
+        candidates.add(baseNum.slice(0, 4) + "9" + baseNum.slice(4));
+      }
+      if (baseNum.startsWith("55") && baseNum.length === 13 && baseNum.charAt(4) === "9") {
+        candidates.add(baseNum.slice(0, 4) + baseNum.slice(5));
+      }
+
       for (const toPhone of candidates) {
         if (!toPhone) continue;
-        const r = await fetch(endpoint, { method: "POST", headers: { "Content-Type": "application/json", Authorization: "Bearer " + mt }, body: JSON.stringify({ messaging_product: "whatsapp", to: toPhone, type: "text", text: { body: text } }) });
+        const r = await fetch(endpoint, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: "Bearer " + mt,
+          },
+          body: JSON.stringify({
+            messaging_product: "whatsapp",
+            to: toPhone,
+            type: "text",
+            text: { body: text },
+          }),
+        });
         if (r.ok) return { sent: true, detail: "ok_" + toPhone };
-        lastErr = "meta_" + r.status + "_" + (await r.text()).slice(0, 250);
+        const errBody = (await r.text()).slice(0, 250);
+        lastErr = `meta_${r.status}_${toPhone}_${errBody}`;
       }
     }
-  } catch (e) { lastErr = e?.message || "excecao"; }
+  } catch (e) {
+    lastErr = e?.message || "excecao";
+  }
   return { sent: false, detail: lastErr };
 };
 
 export const handleInbound = async (base44, message) => {
   const db = base44.asServiceRole;
-  const [configs, products] = await Promise.all([db.entities.StoreConfig.list("-created_date", 1), db.entities.Product.list("name", 200)]);
+  const [configs, products] = await Promise.all([
+    db.entities.StoreConfig.list("-created_date", 1),
+    db.entities.Product.list("name", 200),
+  ]);
   const config = configs?.at(0) || {};
   const now = new Date().toISOString();
   const found = await db.entities.WhatsAppConversation.filter({ customer_phone: message.phone });
   const existing = found?.at(0) || null;
   const history = Array.isArray(existing?.messages) ? existing.messages.slice(-MAX_HISTORY) : [];
   let reply = "";
-  try { reply = await buildReply(base44, { config, products, text: message.text, history, customerName: message.name || existing?.customer_name || "", customerPhone: message.phone }); } catch (_) {}
-  const messages = [...history, { from: "cliente", text: message.text, at: now }, ...(reply ? [{ from: "vick", text: reply, at: new Date().toISOString() }] : [])].slice(-MAX_HISTORY);
-  const funnelStatus = existing?.funnel_status === "convertido" ? "convertido" : reply ? "em_atendimento" : existing?.funnel_status || "novo_lead";
-  const payload = { restaurant_id: config.id || "", customer_phone: message.phone, customer_name: message.name || existing?.customer_name || "", funnel_status: funnelStatus, last_message: reply || message.text, messages, updated_at: now };
-  const conv = existing ? await db.entities.WhatsAppConversation.update(existing.id, payload) : await db.entities.WhatsAppConversation.create(payload);
+  try {
+    reply = await buildReply(base44, {
+      config,
+      products,
+      text: message.text,
+      history,
+      customerName: message.name || existing?.customer_name || "",
+      customerPhone: message.phone,
+    });
+  } catch (_) {}
+  const messages = [
+    ...history,
+    { from: "cliente", text: message.text, at: now },
+    ...(reply ? [{ from: "vick", text: reply, at: new Date().toISOString() }] : []),
+  ].slice(-MAX_HISTORY);
+  const funnelStatus =
+    existing?.funnel_status === "convertido"
+      ? "convertido"
+      : reply
+      ? "em_atendimento"
+      : existing?.funnel_status || "novo_lead";
+  const payload = {
+    restaurant_id: config.id || "",
+    customer_phone: message.phone,
+    customer_name: message.name || existing?.customer_name || "",
+    funnel_status: funnelStatus,
+    last_message: reply || message.text,
+    messages,
+    updated_at: now,
+  };
+  const conv = existing
+    ? await db.entities.WhatsAppConversation.update(existing.id, payload)
+    : await db.entities.WhatsAppConversation.create(payload);
   const delivery = reply ? await sendReply(message, reply) : { sent: false, detail: "sem_resposta_ia" };
   return { conversation_id: conv.id, reply, replied: delivery.sent, detail: delivery.detail };
 };
