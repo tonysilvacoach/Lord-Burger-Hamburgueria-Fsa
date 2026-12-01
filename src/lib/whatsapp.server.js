@@ -1,3 +1,4 @@
+```javascript
 export const gatewayModel = () => {
   throw new Error("AI gateway not configured.");
 };
@@ -116,6 +117,7 @@ const transcribeAudioMeta = async (base44, audioId) => {
     return "";
   }
 };
+
 const shuffle = (arr, key = "") => {
   const a = [...arr];
   let s = 0;
@@ -153,15 +155,15 @@ const buildSuperReply = async (base44, { config, products, zones, pastOrders, te
   const prompt = [
     "Voce e " + ai + ", 26 anos, atendente MULHER e especialista em experiencia do cliente da " + (config.store_name || "Lord Burger") + " em Formosa-GO.",
     "IDENTIDADE FEMININA E NATURALIDADE: Fale SEMPRE no feminino ('obrigada', 'prontinha', 'fico feliz em ajudar'). Escreva mensagens curtas (2 a 4 linhas), como uma pessoa real digita no WhatsApp. NUNCA use frases roboticas ('Como posso ajudar?', 'Estou a sua disposicao', listas com asteriscos). Maximo 1 emoji por mensagem.",
-    "LEITURA EMOCIONAL E EMPATIA: 1) Cliente com pressa: seja direta e agil. 2) Cliente indeciso: sugira 1 ou 2 lanches descrevendo o sabor. 3) Reclamacao ou atraso: acolha primeiro com empatia real ('Poxa, sinto muito por isso, vou verificar agora pra voce'), consulte os PEDIDOS RECENTES DO CLIENTE abaixo para informar o status real e acalmar o cliente.",
-    "MEMORIA ATIVA: Nunca pergunte o que o cliente ja respondeu. Se ele ja tiver endereco nos pedidos recentes, pergunte se deseja entregar no mesmo endereco.",
-    "Cliente: " + (customerName || "Cliente") + ". Tom da loja: " + (config.ai_tone || "simpatica, agil e vendedora consultiva") + ".",
+    "LEITURA EMOCIONAL E EMPATIA: 1) Cliente com pressa: seja direta e agil. 2) Cliente indeciso: sugira 1 ou 2 lanches descrevendo o sabor. 3) Reclamacao ou atraso: acolha primeiro com empatia real ('Poxa, sinto muito por isso, vou verificar agora pra voce'), consulte os PEDIDOS RECENTES DO CLIENTE abaixo.",
+    "ENVIO DE CARDAPIO: Quando o cliente pedir o cardapio ou perguntar o que tem para pedir, responda com simpatia apresentando 1 ou 2 destaques e inclua na ultima linha a tag exata [ENVIAR_CARDAPIO] (o sistema anexara o botao, link ou PDF configurado no painel automaticamente).",
+    "Cliente: " + (customerName || "Cliente") + ". Tom: " + (config.ai_tone || "simpatica, agil e vendedora consultiva") + ".",
     config.ai_instructions ? "Instrucoes extras da loja: " + config.ai_instructions : "",
     "PEDIDOS RECENTES DO CLIENTE:\n" + ordersCtx,
     "CARDAPIO OFICIAL (use somente estes itens e valores):\n" + (menu || "indisponivel"),
     "ZONAS E TAXAS DE ENTREGA:\n" + zonesTxt,
-    "FLUXO DE VENDA: Faca UMA pergunta por vez: Lanche -> Observacoes -> Bebida/Porcao (venda consultiva variada) -> Entrega (rua, numero e bairro) ou Retirada -> Pagamento (Pix, Cartao ou Dinheiro/troco) -> Resumo com soma exata pedindo confirmacao.\nFECHAMENTO AUTOMATICO: Somente quando o cliente CONFIRMAR o resumo final, inclua na ultima linha:\n[FECHAR_PEDIDO:{\"items\":[{\"product_id\":\"ID\",\"name\":\"Nome\",\"quantity\":1,\"unit_price\":25.00,\"notes\":\"obs\"}],\"delivery_type\":\"delivery\",\"address_text\":\"Rua, num, Bairro\",\"district\":\"Bairro\",\"delivery_fee\":5.00,\"payment_method\":\"pix\",\"change_for\":0,\"note\":\"obs geral\",\"total\":30.00}]",
-    hist ? "HISTORICO DA CONVERSA:\n" + hist : "",
+    "FLUXO DE VENDA: Faca UMA pergunta por vez: Lanche -> Observacoes -> Bebida/Porcao -> Entrega (rua, numero e bairro) ou Retirada -> Pagamento (Pix, Cartao ou Dinheiro/troco) -> Resumo com soma exata pedindo confirmacao.\nFECHAMENTO AUTOMATICO: Somente quando o cliente CONFIRMAR o resumo final, inclua na ultima linha:\n[FECHAR_PEDIDO:{\"items\":[{\"product_id\":\"ID\",\"name\":\"Nome\",\"quantity\":1,\"unit_price\":25.00,\"notes\":\"obs\"}],\"delivery_type\":\"delivery\",\"address_text\":\"Rua, num, Bairro\",\"district\":\"Bairro\",\"delivery_fee\":5.00,\"payment_method\":\"pix\",\"change_for\":0,\"note\":\"obs geral\",\"total\":30.00}]",
+    hist ? "HISTORICO:\n" + hist : "",
     "MENSAGEM DO CLIENTE: " + text
   ].filter(Boolean).join("\n\n");
 
@@ -170,9 +172,11 @@ const buildSuperReply = async (base44, { config, products, zones, pastOrders, te
 };
 
 const createOrderFromTag = async (db, { config, message, customerName, rawReply }) => {
-  const match = rawReply.match(/\[FECHAR_PEDIDO:(\{[\s\S]*\})\]/);
-  if (!match) return { cleanReply: rawReply, orderCreated: null };
-  const cleanReply = rawReply.replace(match, "").trim();
+  const sendMenu = /\[ENVIAR_CARDAPIO\]/.test(rawReply);
+  let cleanReply = rawReply.replace(/\[ENVIAR_CARDAPIO\]/g, "").trim();
+  const match = cleanReply.match(/\[FECHAR_PEDIDO:(\{[\s\S]*\})\]/);
+  if (!match) return { cleanReply, orderCreated: null, sendMenu };
+  cleanReply = cleanReply.replace(match, "").trim();
   try {
     const data = JSON.parse(match);
     const recent = await db.entities.Order.list("-number", 1);
@@ -198,22 +202,28 @@ const createOrderFromTag = async (db, { config, message, customerName, rawReply 
         : { type: "delivery", full_address: data.address_text || "", district: data.district || "" },
       note: String(data.note || ""),
     });
-    return { cleanReply: cleanReply + "\n\nPedido #" + nextNum + " enviado para a cozinha! 👨‍🍳", orderCreated: order };
+    return { cleanReply: cleanReply + "\n\nPedido #" + nextNum + " enviado para a cozinha! 👨‍🍳", orderCreated: order, sendMenu };
   } catch (_) {
-    return { cleanReply, orderCreated: null };
+    return { cleanReply, orderCreated: null, sendMenu };
   }
 };
 
-const sendReply = async (msg, text) => {
+const sendMetaPayload = async (endpoint, mt, toPhone, payloadObj) => {
+  return fetch(endpoint, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Authorization: "Bearer " + mt },
+    body: JSON.stringify({ messaging_product: "whatsapp", to: toPhone, ...payloadObj }),
+  });
+};
+
+const sendReply = async (msg, text, { sendMenu = false, config = {} } = {}) => {
   let lastErr = "sem_credenciais";
   try {
-    const u = secrets.get("EVOLUTION_API_URL");
-    const k = secrets.get("EVOLUTION_API_KEY");
-    const inst = secrets.get("EVOLUTION_INSTANCE") || msg.instance;
-    if (msg.provider === "evolution" && u && k && inst) {
-      const r = await fetch(String(u).replace(/\/$/, "") + "/message/sendText/" + encodeURIComponent(inst), { method: "POST", headers: { "Content-Type": "application/json", apikey: k }, body: JSON.stringify({ number: msg.phone, text }) });
-      return { sent: r.ok, detail: r.ok ? "ok" : "evo_" + r.status };
-    }
+    const mode = config.menu_send_mode || "button";
+    const menuUrl = String(config.menu_link_url || "https://lordburger.com.br").trim();
+    const pdfUrl = String(config.menu_pdf_url || "").trim();
+    const textWithLink = sendMenu && mode === "link" ? text + "\n\nAcesse nosso cardapio digital: " + menuUrl : text;
+
     const mt = secrets.get("META_WHATSAPP_TOKEN");
     if (msg.provider === "meta" && mt && msg.phoneNumberId) {
       const endpoint = ["https:", "", ["graph", "facebook", "com"].join("."), "v21.0", encodeURIComponent(msg.phoneNumberId), "messages"].join("/");
@@ -222,10 +232,32 @@ const sendReply = async (msg, text) => {
       if (msg.rawFrom) candidates.add(msg.rawFrom);
       candidates.add(msg.phone);
       if (msg.phone.startsWith("55") && msg.phone.length === 13 && msg.phone.charAt(4) === "9") candidates.add(msg.phone.slice(0, 4) + msg.phone.slice(5));
+
       for (const toPhone of candidates) {
         if (!toPhone) continue;
-        const r = await fetch(endpoint, { method: "POST", headers: { "Content-Type": "application/json", Authorization: "Bearer " + mt }, body: JSON.stringify({ messaging_product: "whatsapp", to: toPhone, type: "text", text: { body: text } }) });
-        if (r.ok) return { sent: true, detail: "ok_" + toPhone };
+        let r;
+        if (sendMenu && mode === "button" && menuUrl) {
+          r = await sendMetaPayload(endpoint, mt, toPhone, {
+            type: "interactive",
+            interactive: {
+              type: "cta_url",
+              body: { text },
+              action: { name: "cta_url", parameters: { display_text: "Abrir Cardápio 🍔", url: menuUrl } },
+            },
+          });
+        } else {
+          r = await sendMetaPayload(endpoint, mt, toPhone, { type: "text", text: { body: textWithLink } });
+        }
+
+        if (r.ok) {
+          if (sendMenu && mode === "pdf" && pdfUrl) {
+            await sendMetaPayload(endpoint, mt, toPhone, {
+              type: "document",
+              document: { link: pdfUrl, filename: "Cardapio-Lord-Burger.pdf", caption: "Cardápio Oficial Lord Burger 🍔" },
+            });
+          }
+          return { sent: true, detail: "ok_" + toPhone };
+        }
         lastErr = "meta_" + r.status + "_" + (await r.text()).slice(0, 250);
       }
     }
@@ -253,13 +285,13 @@ export const handleInbound = async (base44, message) => {
   const history = Array.isArray(existing?.messages) ? existing.messages.slice(-MAX_HISTORY) : [];
   let rawReply = "";
   try {
-    rawReply = await buildSuperReply(base44, { config, products, zones, pastOrders, text: inboundText, history, customerName: message.name || existing?.customer_name || "", customerPhone: message.phone });
-  } catch (_) {}
-  const { cleanReply, orderCreated } = rawReply ? await createOrderFromTag(db, { config, message, customerName: existing?.customer_name, rawReply }) : { cleanReply: "", orderCreated: null };
-  const messages = [...history, { from: "cliente", text: inboundText, at: now }, ...(cleanReply ? [{ from: "vick", text: cleanReply, at: new Date().toISOString() }] : [])].slice(-MAX_HISTORY);
-  const funnelStatus = orderCreated || existing?.funnel_status === "convertido" ? "convertido" : cleanReply ? "em_atendimento" : existing?.funnel_status || "novo_lead";
+rawReply = await buildSuperReply(base44, { config, products, zones, pastOrders, text: inboundText, history, customerName: message.name || existing?.customer_name || "", customerPhone: message.phone });
+} catch (_) {}
+const { cleanReply, orderCreated, sendMenu } = rawReply ? await createOrderFromTag(db, { config, message, customerName: existing?.customer_name, rawReply }) : { cleanReply: "", orderCreated: null, sendMenu: false };
+const messages = [...history, { from: "cliente", text: inboundText, at: now }, ...(cleanReply ? [{ from: "vick", text: cleanReply, at: new Date().toISOString() }] : [])].slice(-MAX_HISTORY);
+const funnelStatus = orderCreated || existing?.funnel_status === "convertido" ? "convertido" : cleanReply ? "em_atendimento" : existing?.funnel_status || "novo_lead";
 const payload = { restaurant_id: config.id || "", customer_phone: message.phone, customer_name: message.name || existing?.customer_name || "", funnel_status: funnelStatus, last_message: cleanReply || inboundText, messages, updated_at: now };
 const conv = existing ? await db.entities.WhatsAppConversation.update(existing.id, payload) : await db.entities.WhatsAppConversation.create(payload);
-const delivery = cleanReply ? await sendReply(message, cleanReply) : { sent: false, detail: "sem_resposta_ia" };
+const delivery = cleanReply ? await sendReply(message, cleanReply, { sendMenu, config }) : { sent: false, detail: "sem_resposta_ia" };
 return { conversation_id: conv.id, reply: cleanReply, order_id: orderCreated?.id || null, replied: delivery.sent, detail: delivery.detail };
 };
