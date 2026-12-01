@@ -30,6 +30,7 @@ ALTER TABLE public.whatsapp_order_idempotency ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON TABLE public.whatsapp_order_idempotency FROM PUBLIC, anon, authenticated;
 GRANT SELECT, INSERT, UPDATE ON TABLE public.whatsapp_order_idempotency TO service_role;
 GRANT USAGE, SELECT ON SEQUENCE public.orders_number_seq TO service_role;
+GRANT SELECT, INSERT, UPDATE ON TABLE public.orders TO service_role;
 
 CREATE OR REPLACE FUNCTION public.create_whatsapp_order_once(
   p_provider text,
@@ -72,7 +73,7 @@ BEGIN
        AND i.provider_message_id = v_message_id;
 
     IF FOUND THEN
-      RETURN to_jsonb(v_order);
+      RETURN jsonb_build_object('order', to_jsonb(v_order), 'duplicate', true);
     END IF;
 
     RAISE EXCEPTION 'This confirmation is already being processed; retry shortly'
@@ -120,7 +121,7 @@ BEGIN
    WHERE provider = v_provider
      AND provider_message_id = v_message_id;
 
-  RETURN to_jsonb(v_order);
+  RETURN jsonb_build_object('order', to_jsonb(v_order), 'duplicate', false);
 END;
 $function$;
 
