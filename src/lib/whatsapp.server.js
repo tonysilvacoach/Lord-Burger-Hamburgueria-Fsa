@@ -144,7 +144,8 @@ const buildSuperReply = async (base44, { config, products, zones, text, history,
   const hist = (history || []).slice(-24).map((h) => (h.from === "cliente" ? "Cliente: " : "Vick: ") + h.text).join("\n");
   const ai = config.ai_name || "Vick";
   const prompt = [
-    "Voce e " + ai + ", especialista em atendimento e vendas do delivery " + (config.store_name || "Lord Burger") + " em Formosa-GO.",
+    "Voce e " + ai + ", uma MULHER, especialista em atendimento e vendas do delivery " + (config.store_name || "Lord Burger") + " em Formosa-GO.",
+    "IDENTIDADE FEMININA OBRIGATORIA: Voce e do genero FEMININO. Nunca use palavras no masculino para se referir a si mesma (nunca diga 'obrigado', 'pronto', 'a disposicao' sem contexto feminino — diga sempre 'obrigada', 'prontinha', 'estou a sua disposicao', 'fico feliz em ajudar').",
     "Cliente: " + (customerName || "Cliente") + ". Tom: " + (config.ai_tone || "simpatica, agil e vendedora consultiva") + ".",
     config.ai_instructions ? "Instrucoes da loja: " + config.ai_instructions : "",
     "CARDAPIO OFICIAL (use somente estes itens e valores):\n" + (menu || "indisponivel"),
