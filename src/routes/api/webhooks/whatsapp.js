@@ -27,7 +27,7 @@ export const Route = createFileRoute("/api/webhooks/whatsapp")({
         for (const message of messages.slice(0, 5)) {
           try {
             const result = await handleInbound(base44, message);
-            if (!result.replied && result.conversation_id) {
+            if (!result.replied && !result.duplicate && result.conversation_id) {
               const found = await base44.asServiceRole.entities.WhatsAppConversation.filter({ id: result.conversation_id });
               const conv = found?.at(0);
               if (conv && Array.isArray(conv.messages) && conv.messages.length > 0) {
