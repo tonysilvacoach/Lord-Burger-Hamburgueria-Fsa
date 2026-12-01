@@ -5,7 +5,6 @@ import { Save, Sparkles } from "lucide-react";
 import { toast } from "sonner";
 import { base44 } from "@/api/base44Client";
 import SectionCard from "@/components/common/SectionCard";
-import { Field, SelectInput, TextInput } from "@/components/common/FormControls";
 import AttendantChat from "@/components/ai/AttendantChat";
 import AtendimentoTabs from "@/components/atendimento/AtendimentoTabs";
 import AutoAttendanceCard from "@/components/atendimento/AutoAttendanceCard";
@@ -13,7 +12,6 @@ import WhatsAppConnectionCard from "@/components/atendimento/WhatsAppConnectionC
 import AttendantIdentityCard from "@/components/atendimento/AttendantIdentityCard";
 import PersonalityCard from "@/components/atendimento/PersonalityCard";
 import OrdersCard from "@/components/atendimento/OrdersCard";
-import RecoveryCard from "@/components/atendimento/RecoveryCard";
 import useStoreConfig from "@/lib/storeConfig";
 import { createAttendantVoice } from "@/lib/ai-fns";
 
@@ -109,30 +107,27 @@ function AiPage() {
 
               <SectionCard title="Envio do cardápio no WhatsApp" description="Escolha como a Vick envia o cardápio quando o cliente pedir">
                 <div className="space-y-3">
-                  <Field label="Formato de envio">
-                    <SelectInput
-                      value={form.menu_send_mode}
-                      onChange={set("menu_send_mode")}
-                      options={[
-                        { value: "button", label: "Botão clicável (Abrir Cardápio)" },
-                        { value: "link", label: "Link direto na mensagem" },
-                        { value: "pdf", label: "Arquivo PDF do cardápio" },
-                      ]}
-                    />
-                  </Field>
+                  <div>
+                    <label className="mb-1 block text-[12px] font-medium text-slate-700">Formato de envio</label>
+                    <select value={form.menu_send_mode} onChange={set("menu_send_mode")} className="h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-[12.5px] outline-none focus:border-orange-400">
+                      <option value="button">Botão clicável (Abrir Cardápio)</option>
+                      <option value="link">Link direto na mensagem</option>
+                      <option value="pdf">Arquivo PDF do cardápio</option>
+                    </select>
+                  </div>
                   {form.menu_send_mode === "pdf" ? (
-                    <Field label="Link público do arquivo PDF">
-                      <TextInput value={form.menu_pdf_url} onChange={set("menu_pdf_url")} placeholder="https://.../cardapio-lord-burger.pdf" />
-                    </Field>
+                    <div>
+                      <label className="mb-1 block text-[12px] font-medium text-slate-700">Link público do arquivo PDF</label>
+                      <input value={form.menu_pdf_url} onChange={set("menu_pdf_url")} placeholder="https://.../cardapio-lord-burger.pdf" className="h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-[12.5px] outline-none focus:border-orange-400" />
+                    </div>
                   ) : (
-                    <Field label="Link do cardápio digital">
-                      <TextInput value={form.menu_link_url} onChange={set("menu_link_url")} placeholder="https://lordburger.com.br" />
-                    </Field>
+                    <div>
+                      <label className="mb-1 block text-[12px] font-medium text-slate-700">Link do cardápio digital</label>
+                      <input value={form.menu_link_url} onChange={set("menu_link_url")} placeholder="https://lordburger.com.br" className="h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-[12.5px] outline-none focus:border-orange-400" />
+                    </div>
                   )}
                 </div>
               </SectionCard>
-
-              <RecoveryCard form={form} set={set} toggle={toggle} />
 
               <button type="submit" className="inline-flex h-10 w-full items-center justify-center gap-1.5 rounded-xl bg-primary text-[12.5px] font-bold text-primary-foreground shadow-sm shadow-orange-500/25 transition hover:bg-orange-600">
                 <Save className="h-3.5 w-3.5" />
