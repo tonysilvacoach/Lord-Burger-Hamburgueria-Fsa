@@ -6,21 +6,9 @@ export const Route = createFileRoute("/api/webhooks/whatsapp")({
     handlers: {
       GET: async ({ request, context }) => {
         const url = new URL(request.url);
-        if (url.searchParams.get("diag") === "1") {
-          try {
-            const base44 = context.getBase44?.() || (await import("@/api/base44Server")).default;
-            const list = await base44.asServiceRole.entities.WhatsAppConversation.list("-updated_at", 1);
-            const c = list?.at(0) || null;
-            return Response.json({
-              ok: true,
-              lastPhone: c?.customer_phone || null,
-              lastUpdated: c?.updated_at || null,
-              lastMessage: c?.last_message || null,
-              lastDeliveryDebug: c?.messages?.at(-1) || null,
-            });
-          } catch (err) {
-            return Response.json({ ok: false, dbError: err?.message || String(err) });
-          }
+        // Diagnostics must never expose customer phone numbers or message contents publicly.
+        if (url.searchParams.has("diag")) {
+          return Response.json({ ok: false, error: "Not found." }, { status: 404 });
         }
         const check = verifyChallenge(url);
         if (!check.ok) return Response.json({ ok: false, error: check.reason }, { status: check.status });
