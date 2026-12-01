@@ -196,14 +196,6 @@ const createOrderFromTag = async (db, { config, message, customerName, rawReply,
   const match = cleanReply.match(/\[FECHAR_PEDIDO:(\{[\s\S]*\})\]/);
   if (!match) return { cleanReply, orderCreated: null, sendMenu };
   cleanReply = cleanReply.replace(match[0], "").trim();
-  if (!allowFinalize) {
-    return {
-      cleanReply: "Para evitar qualquer erro, vou confirmar o resumo do pedido antes de enviá-lo. Pode conferir os itens e o valor total e me confirmar?",
-      orderCreated: null,
-      sendMenu,
-    };
-  }
-
   try {
     const data = JSON.parse(match[1]);
     if (!data || !Array.isArray(data.items) || data.items.length === 0 || data.items.length > 30) {
@@ -285,6 +277,18 @@ const createOrderFromTag = async (db, { config, message, customerName, rawReply,
     if (changeFor === null || (paymentMethod !== "dinheiro" && changeFor > 0)) throw new Error("Troco inválido.");
 
     const totalCents = subtotalCents + deliveryFeeCents;
+    if (!allowFinalize) {
+      const money = (cents) => new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" }).format(cents / 100);
+      const itemSummary = items.map((item) => item.quantity + "x " + item.name).join(", ");
+      const paymentSummary = paymentMethod === "dinheiro" && changeFor > 0
+        ? "Pagamento em dinheiro, troco para " + money(changeFor)
+        : "Pagamento: " + paymentMethod;
+      return {
+        cleanReply: "Só confirmando: " + itemSummary + ". Entrega em " + address.district + ". " + paymentSummary + ". Total: " + money(totalCents) + ". Posso confirmar e enviar para a cozinha?",
+        orderCreated: null,
+        sendMenu,
+      };
+    }
     const providerMessageId = String(message.providerMessageId || "").trim();
     if (!providerMessageId) {
       throw new Error("Não consegui identificar com segurança a mensagem de confirmação. Peça ao cliente para confirmar novamente.");
