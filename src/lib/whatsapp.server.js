@@ -139,7 +139,7 @@ const buildSuperReply = async (base44, { config, products, zones, pastOrders, te
   const activeZones = (zones || []).filter((z) => z.active !== false);
   const zonesTxt = activeZones.length
     ? activeZones.map((z) => "- " + z.name + " (Bairros: " + (z.neighborhoods || z.name) + "): Taxa R$ " + Number(z.fee || 0).toFixed(2) + (z.eta_max ? " (" + (z.eta_min || 30) + "-" + z.eta_max + " min)" : "")).join("\n")
-    : "Taxa padrao: " + (config.courier_default_fee ? "R$ " + Number(config.courier_default_fee).toFixed(2) : "R$ 5.00");
+    : "Nenhuma zona cadastrada. Para entrega em Formosa-GO, use a taxa padrao configurada no painel: R$ " + Number(config.courier_default_fee || 0).toFixed(2) + ".";
 
   const ordersCtx = (pastOrders || []).length
     ? pastOrders.slice(0, 3).map((o) => {
@@ -252,8 +252,8 @@ const createOrderFromTag = async (db, { config, message, customerName, rawReply,
     const allowedPayments = [];
     if (config.payment_pix !== false) allowedPayments.push("pix");
     if (config.payment_card !== false) allowedPayments.push("cartao", "cartão");
-    if (config.payment_cash !== false) allowedPayments.push("dinheiro");
-    const paymentMethod = normalizeText(data.payment_method).replace("cartao", "cartao");
+    if (config.payment_cash !== false) allowedPayments.push("dinheiro", "dinheiro/troco");
+    const paymentMethod = normalizeText(data.payment_method).replace("dinheiro troco", "dinheiro");
     if (!allowedPayments.includes(paymentMethod)) throw new Error("Forma de pagamento indisponível.");
     const changeFor = moneyCents(data.change_for || 0);
     if (changeFor === null || (paymentMethod !== "dinheiro" && changeFor > 0)) throw new Error("Troco inválido.");
