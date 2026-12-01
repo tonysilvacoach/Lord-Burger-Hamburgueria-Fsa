@@ -294,7 +294,7 @@ const createOrderFromTag = async (db, { config, message, customerName, rawReply,
       throw new Error("Não consegui identificar com segurança a mensagem de confirmação. Peça ao cliente para confirmar novamente.");
     }
     const now = new Date().toISOString();
-    const order = await db.rpc("create_whatsapp_order_once", {
+    const creation = await db.rpc("create_whatsapp_order_once", {
       p_provider: String(message.provider || "unknown"),
       p_provider_message_id: providerMessageId,
       p_order: {
@@ -315,7 +315,11 @@ const createOrderFromTag = async (db, { config, message, customerName, rawReply,
         note: String(data.note || "").slice(0, 1000),
       },
     });
+    const order = creation?.order || creation;
     if (!order?.id || order.number == null) throw new Error("O banco não confirmou a criação do pedido.");
+    if (creation?.duplicate === true) {
+      return { cleanReply: "", orderCreated: order, sendMenu: false, duplicateOrder: true };
+    }
     return { cleanReply: cleanReply + "\n\nPedido #" + order.number + " enviado para a cozinha! 👨‍🍳", orderCreated: order, sendMenu };
   } catch (error) {
     const reason = error?.message || "Não consegui validar o pedido.";
@@ -412,11 +416,11 @@ export const handleInbound = async (base44, message) => {
 rawReply = await buildSuperReply(base44, { config, products, zones, pastOrders, text: inboundText, history, customerName: message.name || existing?.customer_name || "", customerPhone: message.phone });
 } catch (_) {}
 const allowFinalize = isExplicitOrderConfirmation(inboundText, history);
-const { cleanReply, orderCreated, sendMenu } = rawReply ? await createOrderFromTag(db, { config, message, customerName: existing?.customer_name, rawReply, products, zones, allowFinalize }) : { cleanReply: "", orderCreated: null, sendMenu: false };
+const { cleanReply, orderCreated, sendMenu, duplicateOrder } = rawReply ? await createOrderFromTag(db, { config, message, customerName: existing?.customer_name, rawReply, products, zones, allowFinalize }) : { cleanReply: "", orderCreated: null, sendMenu: false, duplicateOrder: false };
 const messages = [...history, { from: "cliente", text: inboundText, at: now, ...(message.provider === "meta" && message.providerMessageId ? { provider_message_id: message.providerMessageId } : {}) }, ...(cleanReply ? [{ from: "vick", text: cleanReply, at: new Date().toISOString() }] : [])].slice(-MAX_HISTORY);
 const funnelStatus = orderCreated || existing?.funnel_status === "convertido" ? "convertido" : cleanReply ? "em_atendimento" : existing?.funnel_status || "novo_lead";
 const payload = { restaurant_id: config.id || "", customer_phone: message.phone, customer_name: message.name || existing?.customer_name || "", funnel_status: funnelStatus, last_message: cleanReply || inboundText, messages, order_id: orderCreated?.id || existing?.order_id || null, updated_at: now };
 const conv = existing ? await db.entities.WhatsAppConversation.update(existing.id, payload) : await db.entities.WhatsAppConversation.create(payload);
 const delivery = cleanReply ? await sendReply(message, cleanReply, { sendMenu, config }) : { sent: false, detail: "sem_resposta_ia" };
-return { conversation_id: conv.id, reply: cleanReply, order_id: orderCreated?.id || null, replied: delivery.sent, detail: delivery.detail };
+return { conversation_id: conv.id, reply: cleanReply, order_id: orderCreated?.id || null, replied: delivery.sent, duplicate: Boolean(duplicateOrder), detail: duplicateOrder ? "duplicate_order_suppressed" : delivery.detail };
 };
