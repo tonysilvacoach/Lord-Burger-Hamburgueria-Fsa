@@ -25,26 +25,34 @@ export const base44RequestMiddleware = createMiddleware({ type: "request" }).ser
   withGetBase44(next),
 );
 
-const currentUser = async (context) => {
+const currentUser = async () => {
   const request = getRequest();
   const authHeader = request?.headers?.get?.("Authorization") || "";
   const token = authHeader.startsWith("Bearer ") ? authHeader.slice(7) : null;
   if (!token) return null;
 
-  const { data: userData, error } = await supabaseServer.auth.getUser(token);
-  if (error || !userData?.user) return null;
+  const { data: userData, error: authError } = await supabaseServer.auth.getUser(token);
+  if (authError || !userData?.user) return null;
 
-  const { data: profile } = await supabaseServer
+  const { data: profile, error: profileError } = await supabaseServer
     .from("users")
     .select("*")
     .eq("id", userData.user.id)
     .maybeSingle();
 
-  return { id: userData.user.id, email: userData.user.email, role: profile?.role || "admin", ...(profile || {}) };
+  // Fail closed: ausência/erro de perfil nunca concede privilégios administrativos.
+  if (profileError || !profile || !profile.role) return null;
+
+  return {
+    ...profile,
+    id: userData.user.id,
+    email: userData.user.email,
+    role: profile.role,
+  };
 };
 
 export const requireUser = createMiddleware({ type: "function" }).server(async ({ next, context }) => {
-  const user = await currentUser(context);
+  const user = await currentUser();
   if (!user) {
     setResponseStatus(401);
     throw Object.assign(new Error("Unauthorized"), { status: 401, code: "UNAUTHORIZED" });
@@ -53,7 +61,7 @@ export const requireUser = createMiddleware({ type: "function" }).server(async (
 });
 
 export const requireUserRoute = createMiddleware({ type: "request" }).server(async ({ next, context }) => {
-  const user = await currentUser(context);
+  const user = await currentUser();
   if (!user) return Response.json({ error: "Unauthorized" }, { status: 401 });
   return next({ context: { user } });
 });

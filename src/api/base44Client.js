@@ -99,16 +99,15 @@ const auth = {
     } = await supabase.auth.getSession();
     if (!session?.user) return null;
 
-    const { data: profile } = await supabase
+    const { data: profile, error } = await supabase
       .from("users")
       .select("*")
       .eq("id", session.user.id)
       .maybeSingle();
 
-    if (!profile) {
-      return { id: session.user.id, email: session.user.email, role: "admin" };
-    }
-    return { ...profile, id: session.user.id, email: session.user.email };
+    // Fail closed: a missing or unreadable profile never grants admin access.
+    if (error || !profile?.role) return null;
+    return { ...profile, id: session.user.id, email: session.user.email, role: profile.role };
   },
 
   login: async (email, password) => {
